@@ -13,6 +13,7 @@
 ;;; Code:
 
 (require 'effect-ui-protocol)
+(require 'effect-ui-dom)
 
 (defgroup effect-ui nil
   "Emacs-native rendering backend for Effect UI."
@@ -44,8 +45,8 @@
 
 (defun effect-ui-start-process (name command &optional on-hello-ack)
   "Spawn subprocess COMMAND under NAME over stdio pipes and send `hello'.
-Returns an `effect-ui-connection'.  ON-HELLO-ACK, if non-nil, is called with
-\(CONN MSG) once the server acknowledges the handshake."
+Returns an `effect-ui-connection' with DOM handlers attached.  ON-HELLO-ACK,
+if non-nil, is called with (CONN MSG) once the server acknowledges the handshake."
   (let* ((conn (effect-ui-connection-create :on-hello-ack on-hello-ack))
          (proc (make-process
                 :name name
@@ -55,12 +56,13 @@ Returns an `effect-ui-connection'.  ON-HELLO-ACK, if non-nil, is called with
                 :noquery t
                 :filter (effect-ui-protocol-process-filter conn))))
     (setf (effect-ui-connection-process conn) proc)
+    (effect-ui-dom-attach-handlers conn)
     (effect-ui-protocol-send-hello conn)
     conn))
 
 (defun effect-ui-connect-socket (name socket-path &optional on-hello-ack)
   "Connect to a shared `@effect/ui-emacs' daemon at Unix SOCKET-PATH.
-Returns an `effect-ui-connection' and immediately sends `hello'."
+Returns an `effect-ui-connection' with DOM handlers attached and sends `hello'."
   (let* ((conn (effect-ui-connection-create :on-hello-ack on-hello-ack))
          (proc (make-network-process
                 :name name
@@ -70,6 +72,7 @@ Returns an `effect-ui-connection' and immediately sends `hello'."
                 :noquery t
                 :filter (effect-ui-protocol-process-filter conn))))
     (setf (effect-ui-connection-process conn) proc)
+    (effect-ui-dom-attach-handlers conn)
     (effect-ui-protocol-send-hello conn)
     conn))
 

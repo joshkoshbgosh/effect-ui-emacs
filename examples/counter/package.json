@@ -1,0 +1,13 @@
+{
+  "name": "@effect/ui-emacs-example-counter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
+    "@effect/ui-emacs": "workspace:*",
+    "effect": "^4.1.6"
+  }
+}

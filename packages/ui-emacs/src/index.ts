@@ -4,5 +4,7 @@
  *
  * @since 0.1.0
  */
+export * as Emacs from "./Emacs.ts"
 export * as EmacsBridge from "./EmacsBridge.ts"
+export * as EmacsHost from "./EmacsHost.ts"
 export * as EmacsProtocol from "./EmacsProtocol.ts"
