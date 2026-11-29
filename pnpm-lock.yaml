@@ -36,6 +36,18 @@ importers:
         specifier: ^4.1.6
         version: 4.1.7
 
+  examples/tasks:
+    dependencies:
+      '@effect/ui':
+        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@main
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@main(effect@4.1.7)
+      '@effect/ui-emacs':
+        specifier: workspace:*
+        version: link:../../packages/ui-emacs
+      effect:
+        specifier: ^4.1.6
+        version: 4.1.7
+
   packages/ui-emacs:
     devDependencies:
       '@effect/ui':

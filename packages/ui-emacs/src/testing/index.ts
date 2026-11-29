@@ -5,3 +5,4 @@
  * @since 0.1.0
  */
 export * as MemoryBridge from "./MemoryBridge.ts"
+export * as TestEmacsEvents from "./TestEmacsEvents.ts"
