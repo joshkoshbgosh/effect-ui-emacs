@@ -66,6 +66,12 @@ acknowledges the handshake."
     (effect-ui-protocol-send-hello conn)
     conn))
 
+(defun effect-ui-default-socket-path ()
+  "Return the default Unix domain socket path for a shared `effect-ui' daemon."
+  (expand-file-name
+   "effect-ui-emacs.sock"
+   (or (getenv "XDG_RUNTIME_DIR") temporary-file-directory)))
+
 (defun effect-ui-connect-socket (name socket-path &optional on-hello-ack)
   "Connect to a shared `@effect/ui-emacs' daemon at Unix SOCKET-PATH.
 Returns an `effect-ui-connection' with DOM and command handlers attached and
@@ -83,6 +89,15 @@ sends `hello'."
     (effect-ui-commands-attach-handlers conn)
     (effect-ui-protocol-send-hello conn)
     conn))
+
+;;;###autoload
+(defun effect-ui-connect-daemon (&optional socket-path)
+  "Connect interactively to a running `@effect/ui-emacs' Unix socket daemon."
+  (interactive)
+  (let ((path (or socket-path (effect-ui-default-socket-path))))
+    (unless (file-exists-p path)
+      (user-error "effect-ui daemon socket not found at %s" path))
+    (effect-ui-connect-socket "effect-ui-daemon" path)))
 
 (provide 'effect-ui)
 ;;; effect-ui.el ends here

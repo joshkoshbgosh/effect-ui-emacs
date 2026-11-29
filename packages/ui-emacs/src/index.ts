@@ -7,6 +7,7 @@
 export * as Emacs from "./Emacs.ts"
 export * as EmacsBridge from "./EmacsBridge.ts"
 export * as EmacsCommand from "./EmacsCommand.ts"
+export * as EmacsDaemon from "./EmacsDaemon.ts"
 export * as EmacsHost from "./EmacsHost.ts"
 export * as EmacsKeyboard from "./EmacsKeyboard.ts"
 export * as EmacsProtocol from "./EmacsProtocol.ts"
