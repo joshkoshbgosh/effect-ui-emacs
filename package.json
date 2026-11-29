@@ -7,7 +7,7 @@
     "check": "tsc -b tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:elisp": "${EMACS:-emacs} --batch -L elisp -L elisp/test -l ert -l effect-ui-protocol-test -l effect-ui-dom-test -l effect-ui-input-test -l effect-ui-commands-test -f ert-run-tests-batch-and-exit"
+    "test:elisp": "${EMACS:-emacs} --batch -L elisp -L elisp/test -l ert -l effect-ui-protocol-test -l effect-ui-dom-test -l effect-ui-input-test -l effect-ui-commands-test -l effect-ui-layout-test -f ert-run-tests-batch-and-exit"
   },
   "devDependencies": {
     "@effect/vitest": "^4.1.6",

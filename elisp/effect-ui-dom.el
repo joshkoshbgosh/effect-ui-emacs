@@ -26,9 +26,10 @@
 
 (require 'cl-lib)
 (require 'effect-ui-protocol)
+(require 'effect-ui-layout)
 
 (defconst effect-ui-dom--line-block-tags
-  '(row heading listItem tableRow separator)
+  '(row heading listItem tableRow separator code diff)
   "Tags that own a trailing newline between `content-end' and `end'.")
 
 (defconst effect-ui-dom--tag-default-faces
@@ -76,6 +77,9 @@
   (last-seq 0)
   (last-point-node-id nil)
   (editable-count 0)
+  (frame nil)
+  (global-subs (make-hash-table :test 'equal))
+  (global-chords nil)
   (claimed-chords (make-hash-table :test 'equal)))
 
 (defvar-local effect-ui-dom--mount nil
@@ -290,6 +294,17 @@ node's own trailing newline) plus right siblings and ancestors."
         (delete-region s e)))
     (effect-ui-dom--detach-markers-recursive mount node)))
 
+(defun effect-ui-dom--chrome-ancestor-p (mount node)
+  "Return non-nil if NODE or any ancestor is a buffer chrome tag."
+  (let ((found nil)
+        (cur node))
+    (while (and cur (not found))
+      (when (effect-ui-layout-chrome-tag-p (effect-ui-node-tag cur))
+        (setq found t))
+      (setq cur (when-let* ((pid (effect-ui-node-parent cur)))
+                  (effect-ui-dom--node mount pid))))
+    found))
+
 (defun effect-ui-dom--void-text (node)
   "Return the rendered text string for a void leaf NODE, or nil."
   (pcase (effect-ui-node-tag node)
@@ -298,7 +313,15 @@ node's own trailing newline) plus right siblings and ancestors."
      (let ((ch (or (gethash "char" (effect-ui-node-props node)) "─")))
        (make-string 40 (string-to-char ch))))
     ('spacer
-     (propertize " " 'display '(space :align-to right)))
+     (effect-ui-layout-spacer-string (gethash "align" (effect-ui-node-props node))))
+    ('code
+     (effect-ui-layout-fontify
+      (gethash "content" (effect-ui-node-props node))
+      (gethash "language" (effect-ui-node-props node))))
+    ('diff
+     (effect-ui-layout-fontify
+      (gethash "content" (effect-ui-node-props node))
+      "diff"))
     ((or 'input 'textarea)
      (let ((val (or (gethash "value" (effect-ui-node-props node)) "")))
        (concat (if (stringp val) val (format "%s" val)) " ")))
@@ -379,14 +402,16 @@ node's own trailing newline) plus right siblings and ancestors."
             (null (effect-ui-node-children node)))
         (when (< s ce)
           (let* ((face (effect-ui-dom--compose-faces mount node))
+                 (preserve-font-lock (memq (effect-ui-node-tag node) '(code diff)))
                  (indent (effect-ui-dom--compose-indent mount node))
                  (help (gethash "helpEcho" (effect-ui-node-props node)))
                  (pressable (effect-ui-dom--has-press-ancestor-p mount node)))
             (put-text-property s ce 'effect-ui-node-id (effect-ui-node-id node))
             (put-text-property s ce 'read-only t)
-            (if face
-                (put-text-property s ce 'face face)
-              (remove-text-properties s ce '(face nil)))
+            (unless preserve-font-lock
+              (if face
+                  (put-text-property s ce 'face face)
+                (remove-text-properties s ce '(face nil))))
             (if (> indent 0)
                 (let ((prefix (make-string indent ?\s)))
                   (put-text-property s ce 'line-prefix prefix)
@@ -426,10 +451,10 @@ Assumes NODE is already linked into its parent's `children' list."
    ((effect-ui-dom--void-text node)
     (effect-ui-dom--insert-into-leaf mount node (effect-ui-dom--void-text node)))
    (t
-    ;; Materialize any children that were added while detached
+    ;; Materialize any non-chrome children that were added while detached
     (dolist (child-id (effect-ui-node-children node))
       (let ((child (effect-ui-dom--node mount child-id)))
-        (when child
+        (when (and child (not (effect-ui-layout-chrome-tag-p (effect-ui-node-tag child))))
           (effect-ui-dom--materialize-subtree
            mount child (marker-position (effect-ui-node-content-end node))))))))
   (effect-ui-dom--apply-props-recursive mount node))
@@ -453,6 +478,8 @@ Assumes NODE is already linked into its parent's `children' list."
        (when (> count 0)
          (keymap-set map chord #'effect-ui-dispatch-key)))
      (effect-ui-mount-claimed-chords mount))
+    (dolist (chord (effect-ui-mount-global-chords mount))
+      (keymap-set map chord #'effect-ui-dispatch-key))
     (setq-local effect-ui-active-keymap map)
     (use-local-map map)))
 
@@ -509,7 +536,8 @@ Returns non-nil if an event was emitted over the connection."
              ((equal key "mouse-1") (list "press" "toggle"))
              (t (list (concat "key:" key)))))
            (match (effect-ui-dom--find-handler-ancestor mount node-id candidates)))
-      (when match
+      (cond
+       (match
         (let* ((target-id (car match))
                (event-name (cdr match))
                (payload
@@ -529,7 +557,22 @@ Returns non-nil if an event was emitted over the connection."
              (nodeId . ,target-id)
              (event . ,event-name)
              (payload . ,payload)))
-          t)))))
+          t))
+       ((and (gethash "key" (effect-ui-mount-global-subs mount))
+             (or (null (effect-ui-mount-global-chords mount))
+                 (member key (effect-ui-mount-global-chords mount))))
+        (effect-ui-protocol-send
+         (effect-ui-mount-conn mount)
+         `((op . "globalEvent")
+           (mountId . ,(effect-ui-mount-id mount))
+           (event . "key")
+           (payload . ((key . ,key)
+                       (point . ,pos)
+                       (prefixArg . ,(if (numberp current-prefix-arg)
+                                         current-prefix-arg
+                                       :null))))))
+        t)
+       (t nil)))))
 
 (defun effect-ui-dispatch-key ()
   "Single interactive command dispatching claimed component key bindings."
@@ -644,7 +687,10 @@ Returns non-nil if an event was emitted over the connection."
                      (when (< s ce) (delete-region s ce))
                      (effect-ui-dom--insert-into-leaf mount node (concat next-val " "))
                      (effect-ui-dom--apply-props-recursive mount node)))))
-              ((and (eq (effect-ui-node-tag node) 'separator) (equal name "char"))
+              ((or (and (eq (effect-ui-node-tag node) 'separator) (equal name "char"))
+                   (and (eq (effect-ui-node-tag node) 'spacer) (equal name "align"))
+                   (and (memq (effect-ui-node-tag node) '(code diff))
+                        (member name '("content" "language"))))
                (let ((s (marker-position (effect-ui-node-start node)))
                      (ce (marker-position (effect-ui-node-content-end node))))
                  (when (< s ce) (delete-region s ce))
@@ -670,9 +716,10 @@ Returns non-nil if an event was emitted over the connection."
            (setf (effect-ui-node-children parent)
                  (effect-ui-dom--list-insert-before
                   (effect-ui-node-children parent) node-id ref-id))
-           ;; Materialize into buffer only if parent is live (not a container/detached)
+           ;; Materialize into buffer only if parent is live and not chrome
            (when (and (not (eq (effect-ui-node-kind parent) 'container))
-                      (not (effect-ui-node-detached-p parent)))
+                      (not (effect-ui-node-detached-p parent))
+                      (not (effect-ui-dom--chrome-ancestor-p mount node)))
              (let ((pos (if (and ref (not (effect-ui-node-detached-p ref)))
                             (marker-position (effect-ui-node-start ref))
                           (marker-position (effect-ui-node-content-end parent)))))
@@ -767,6 +814,7 @@ Returns non-nil if an event was emitted over the connection."
         (effect-ui-dom--apply-op mount op))
       (when seq
         (setf (effect-ui-mount-last-seq mount) seq))
+      (effect-ui-layout-sync-chrome mount)
       (if was-empty
           (goto-char (point-min))
         (effect-ui-dom--restore-point mount pt-snap))
@@ -779,13 +827,56 @@ Returns non-nil if an event was emitted over the connection."
               (set-window-start w (point) t))))))))
 
 ;; -----------------------------------------------------------------------------
+;; Global Subscription Hooks (resize, themeChange, bufferKill)
+;; -----------------------------------------------------------------------------
+
+(defvar effect-ui-dom--all-mounts nil
+  "List of currently active `effect-ui-mount' instances for theme change dispatch.")
+
+(defun effect-ui-dom--emit-global (mount event payload)
+  "Emit a `globalEvent' frame for EVENT on MOUNT if subscribed."
+  (when (gethash event (effect-ui-mount-global-subs mount))
+    (effect-ui-protocol-send
+     (effect-ui-mount-conn mount)
+     `((op . "globalEvent")
+       (mountId . ,(effect-ui-mount-id mount))
+       (event . ,event)
+       (payload . ,payload)))))
+
+(defun effect-ui-dom--on-buffer-kill ()
+  "Buffer-local `kill-buffer-hook' emitting `bufferKill' when subscribed."
+  (when-let* ((mount effect-ui-dom--mount))
+    (ignore-errors
+      (effect-ui-dom--emit-global mount "bufferKill" nil))))
+
+(defun effect-ui-dom--on-window-resize (win)
+  "Window size change hook emitting `resize' for mounted `effect-ui' buffers."
+  (when (window-live-p win)
+    (with-current-buffer (window-buffer win)
+      (when-let* ((mount effect-ui-dom--mount))
+        (effect-ui-dom--emit-global
+         mount "resize"
+         `((cols . ,(window-body-width win))
+           (rows . ,(window-body-height win))
+           (pixelWidth . ,(window-body-width win t))
+           (pixelHeight . ,(window-body-height win t))))))))
+
+(defun effect-ui-dom--on-theme-change (&rest _args)
+  "Notify mounted buffers subscribed to `themeChange'."
+  (let ((themes (vconcat (mapcar #'symbol-name custom-enabled-themes))))
+    (dolist (mount effect-ui-dom--all-mounts)
+      (when (buffer-live-p (effect-ui-mount-buffer mount))
+        (effect-ui-dom--emit-global
+         mount "themeChange"
+         `((themes . ,themes)))))))
+
+;; -----------------------------------------------------------------------------
 ;; Mount / Unmount Protocol Handlers
 ;; -----------------------------------------------------------------------------
 
 (defun effect-ui-dom-create-mount (conn mount-id surface)
   "Create and register a mounted buffer DOM for MOUNT-ID on CONN."
   (let* ((buf-name (or (alist-get 'name surface) "*Effect-UI*"))
-         (display (alist-get 'display surface))
          (buf (get-buffer-create buf-name))
          (root (effect-ui-node-create :id 0 :kind 'element :tag 'root :detached-p nil))
          (mount (effect-ui-mount-create
@@ -800,31 +891,50 @@ Returns non-nil if an event was emitted over the connection."
         (erase-buffer))
       (effect-ui-mode)
       (setq-local effect-ui-dom--mount mount)
+      (add-hook 'kill-buffer-hook #'effect-ui-dom--on-buffer-kill nil t)
+      (add-hook 'window-size-change-functions #'effect-ui-dom--on-window-resize nil t)
       (setf (effect-ui-node-start root) (effect-ui-dom--make-marker (point-min))
             (effect-ui-node-content-end root) (effect-ui-dom--make-marker (point-min))
             (effect-ui-node-end root) (effect-ui-dom--make-marker (point-min)))
       (effect-ui-dom--rebuild-active-keymap mount))
     (puthash mount-id mount (effect-ui-connection-mounts conn))
-    (unless noninteractive
-      (pcase display
-        ("switch" (switch-to-buffer buf))
-        ("pop" (pop-to-buffer buf))
-        (_ nil)))
+    (push mount effect-ui-dom--all-mounts)
+    (setf (effect-ui-mount-frame mount)
+          (effect-ui-layout-display-surface mount))
     mount))
 
 (defun effect-ui-dom-unmount (conn mount-id &optional keep-buffer)
   "Tear down MOUNT-ID on CONN, optionally keeping its Emacs buffer."
   (when-let* ((mount (gethash mount-id (effect-ui-connection-mounts conn))))
     (remhash mount-id (effect-ui-connection-mounts conn))
+    (setq effect-ui-dom--all-mounts (delq mount effect-ui-dom--all-mounts))
+    (when-let* ((frame (effect-ui-mount-frame mount)))
+      (when (frame-live-p frame)
+        (delete-frame frame)))
     (let ((buf (effect-ui-mount-buffer mount)))
       (when (buffer-live-p buf)
-        (if keep-buffer
-            (with-current-buffer buf
-              (setq-local effect-ui-dom--mount nil))
+        (with-current-buffer buf
+          (setq-local effect-ui-dom--mount nil))
+        (unless keep-buffer
           (kill-buffer buf))))))
 
+(defun effect-ui-dom-handle-sub (mount event active spec)
+  "Register or unregister global subscription EVENT on MOUNT."
+  (let ((on (and active (not (eq active :false)))))
+    (if on
+        (puthash event t (effect-ui-mount-global-subs mount))
+      (remhash event (effect-ui-mount-global-subs mount)))
+    (when (equal event "key")
+      (setf (effect-ui-mount-global-chords mount)
+            (if on (alist-get 'chords spec) nil))
+      (with-current-buffer (effect-ui-mount-buffer mount)
+        (effect-ui-dom--rebuild-active-keymap mount)))
+    (when (and on (equal event "themeChange"))
+      (when (boundp 'enable-theme-functions)
+        (add-hook 'enable-theme-functions #'effect-ui-dom--on-theme-change)))))
+
 (defun effect-ui-dom-attach-handlers (conn)
-  "Attach `mount', `unmount', and `commit' protocol handlers onto CONN."
+  "Attach `mount', `unmount', `commit', and `sub' protocol handlers onto CONN."
   (effect-ui-protocol-register-handler
    conn "mount"
    (lambda (c msg)
@@ -848,7 +958,17 @@ Returns non-nil if an event was emitted over the connection."
        (effect-ui-dom-apply-commit
         mount
         (alist-get 'ops msg)
-        (alist-get 'seq msg))))))
+        (alist-get 'seq msg)))))
+  (effect-ui-protocol-register-handler
+   conn "sub"
+   (lambda (c msg)
+     (when-let* ((mount (gethash (alist-get 'mountId msg)
+                                 (effect-ui-connection-mounts c))))
+       (effect-ui-dom-handle-sub
+        mount
+        (alist-get 'event msg)
+        (alist-get 'active msg)
+        (alist-get 'spec msg))))))
 
 ;; -----------------------------------------------------------------------------
 ;; Invariant Verification Helper (for ERT & debugging)
@@ -869,16 +989,17 @@ Signals an error if any invariant is violated; returns t otherwise."
                         (effect-ui-node-id node) s ce e))
                (let ((prev-end s))
                  (dolist (cid (effect-ui-node-children node))
-                   (let* ((child (effect-ui-dom--node mount cid))
-                          (cs (marker-position (effect-ui-node-start child)))
-                          (ce2 (marker-position (effect-ui-node-end child))))
-                     (unless (and (not (effect-ui-node-detached-p child))
-                                  (<= prev-end cs)
-                                  (<= ce2 ce))
-                       (error "Child %s out of parent %s bounds: prev=%s cs=%s ce2=%s parent-ce=%s"
-                              cid (effect-ui-node-id node) prev-end cs ce2 ce))
-                     (verify child)
-                     (setq prev-end ce2))))))))
+                   (let ((child (effect-ui-dom--node mount cid)))
+                     (unless (effect-ui-layout-chrome-tag-p (effect-ui-node-tag child))
+                       (let ((cs (marker-position (effect-ui-node-start child)))
+                             (ce2 (marker-position (effect-ui-node-end child))))
+                         (unless (and (not (effect-ui-node-detached-p child))
+                                      (<= prev-end cs)
+                                      (<= ce2 ce))
+                           (error "Child %s out of parent %s bounds: prev=%s cs=%s ce2=%s parent-ce=%s"
+                                  cid (effect-ui-node-id node) prev-end cs ce2 ce))
+                         (verify child)
+                         (setq prev-end ce2))))))))))
       (verify (effect-ui-mount-root mount))
       t)))
 

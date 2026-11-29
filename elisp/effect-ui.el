@@ -13,6 +13,7 @@
 ;;; Code:
 
 (require 'effect-ui-protocol)
+(require 'effect-ui-layout)
 (require 'effect-ui-dom)
 (require 'effect-ui-input)
 (require 'effect-ui-commands)

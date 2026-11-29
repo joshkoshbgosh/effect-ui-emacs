@@ -20,6 +20,7 @@ import type * as Scope from "effect/Scope"
 import * as Emacs from "./Emacs.ts"
 import * as EmacsBridge from "./EmacsBridge.ts"
 import type * as Protocol from "./EmacsProtocol.ts"
+import * as EmacsSubscription from "./EmacsSubscription.ts"
 
 /**
  * Passes when a root component renders Emacs elements or is host-neutral,
@@ -136,6 +137,7 @@ export interface EmacsHostInstance {
   readonly root: ShadowNode
   readonly host: Renderer.Host<ShadowNode>
   readonly hostService: Context.Service.Shape<typeof Emacs.Host>
+  readonly globalEvents: EmacsSubscription.GlobalEvents
   readonly dispatchEvent: (message: Protocol.EventMessage) => boolean
   readonly dispose: () => void
 }
@@ -415,9 +417,76 @@ export const makeHost = (
     return handled
   }
 
+  interface GlobalEntry {
+    readonly listener: (payload: any) => void
+    readonly spec: Readonly<Record<string, unknown>> | undefined
+  }
+
+  const globalListeners = new Map<string, Set<GlobalEntry>>()
+
+  const syncGlobalSub = (event: string): void => {
+    const entries = globalListeners.get(event)
+    const active = entries !== undefined && entries.size > 0
+    if (event === "key") {
+      const chords = new Set<string>()
+      if (entries !== undefined) {
+        for (const entry of entries) {
+          const list = entry.spec?.["chords"]
+          if (Array.isArray(list)) {
+            for (const c of list) {
+              if (typeof c === "string") chords.add(c)
+            }
+          }
+        }
+      }
+      bridge.sendSync({
+        op: "sub",
+        mountId,
+        event,
+        active,
+        spec: { chords: Array.from(chords) }
+      })
+    } else {
+      bridge.sendSync({
+        op: "sub",
+        mountId,
+        event,
+        active
+      })
+    }
+  }
+
+  const globalEvents: EmacsSubscription.GlobalEvents = {
+    listen(event, listener, spec) {
+      let set = globalListeners.get(event)
+      if (set === undefined) {
+        set = new Set()
+        globalListeners.set(event, set)
+      }
+      const entry: GlobalEntry = { listener, spec }
+      set.add(entry)
+      syncGlobalSub(event)
+      return () => {
+        const current = globalListeners.get(event)
+        if (current !== undefined) {
+          current.delete(entry)
+          if (current.size === 0) globalListeners.delete(event)
+          syncGlobalSub(event)
+        }
+      }
+    }
+  }
+
   const unsubscribe = bridge.onMountEvent(mountId, (msg) => {
     if (msg.op === "event") {
       dispatchEvent(msg)
+    } else if (msg.op === "globalEvent") {
+      const set = globalListeners.get(msg.event)
+      if (set !== undefined) {
+        for (const entry of set) {
+          entry.listener(msg.payload)
+        }
+      }
     }
   })
 
@@ -444,6 +513,7 @@ export const makeHost = (
     root,
     host,
     hostService,
+    globalEvents,
     dispatchEvent,
     dispose: unsubscribe
   }
@@ -509,7 +579,8 @@ export const mountEffect = <
     )
 
     const ctx = Context.make(Renderer.Renderer, { host: instance.host }).pipe(
-      Context.add(Emacs.Host, instance.hostService)
+      Context.add(Emacs.Host, instance.hostService),
+      Context.add(EmacsSubscription.GlobalEvents, instance.globalEvents)
     )
 
     return yield* Effect.provideContext(
