@@ -115,5 +115,42 @@
             (should (equal (alist-get 'reason (nth 1 msgs)) "quit"))))
       (effect-ui-dom-unmount conn "m1"))))
 
+(ert-deftest effect-ui-commands-custom-registry-and-unknown-rejection ()
+  "Verify capability-scoped custom RPC registration, unregister, and unknown method rejection."
+  (pcase-let ((`(,conn ,_mount ,get-msgs) (effect-ui-commands-test--make-env)))
+    (unwind-protect
+        (progn
+          (effect-ui-commands-register
+           "custom.echo"
+           (lambda (c req-id _mount-id args)
+             (effect-ui-protocol-send-cmd-result c req-id (alist-get 'text args))))
+          (effect-ui-protocol-feed
+           conn
+           (effect-ui-protocol-encode
+            '((op . "cmd") (reqId . "c1") (mountId . "m1")
+              (method . "custom.echo") (args . ((text . "hello"))))))
+          ;; Unregistered / arbitrary eval must always return UNKNOWN_METHOD
+          (effect-ui-protocol-feed
+           conn
+           (effect-ui-protocol-encode
+            '((op . "cmd") (reqId . "c2") (mountId . "m1")
+              (method . "eval") (args . ((form . "(+ 1 2)"))))))
+          (effect-ui-commands-unregister "custom.echo")
+          (effect-ui-protocol-feed
+           conn
+           (effect-ui-protocol-encode
+            '((op . "cmd") (reqId . "c3") (mountId . "m1")
+              (method . "custom.echo") (args . ((text . "gone"))))))
+          (let ((msgs (funcall get-msgs)))
+            (should (= (length msgs) 3))
+            (should (equal (alist-get 'op (nth 0 msgs)) "cmdResult"))
+            (should (equal (alist-get 'value (nth 0 msgs)) "hello"))
+            (should (equal (alist-get 'op (nth 1 msgs)) "cmdError"))
+            (should (equal (alist-get 'code (nth 1 msgs)) "UNKNOWN_METHOD"))
+            (should (equal (alist-get 'op (nth 2 msgs)) "cmdError"))
+            (should (equal (alist-get 'code (nth 2 msgs)) "UNKNOWN_METHOD"))))
+      (effect-ui-commands-unregister "custom.echo")
+      (effect-ui-dom-unmount conn "m1"))))
+
 (provide 'effect-ui-commands-test)
 ;;; effect-ui-commands-test.el ends here

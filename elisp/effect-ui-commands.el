@@ -191,6 +191,29 @@
     buf))
 
 ;; -----------------------------------------------------------------------------
+;; Capability-Scoped Custom RPC Command Registry
+;; -----------------------------------------------------------------------------
+
+(defvar effect-ui-commands--custom-handlers (make-hash-table :test 'equal)
+  "Registry mapping custom RPC method names to trusted Emacs handler functions.
+Each handler is called as (FN CONN REQ-ID MOUNT-ID ARGS) and must send a
+`cmdResult', `cmdCancel', or `cmdError' response over CONN.")
+
+(defun effect-ui-commands-register (method handler)
+  "Register trusted Emacs HANDLER for capability-scoped RPC METHOD string.
+This allows Emacs packages to expose explicit named operations to
+`@effect/ui-emacs' apps without exposing arbitrary Elisp evaluation."
+  (unless (and (stringp method) (> (length method) 0))
+    (error "effect-ui-commands-register: METHOD must be a non-empty string"))
+  (unless (functionp handler)
+    (error "effect-ui-commands-register: HANDLER must be a function"))
+  (puthash method handler effect-ui-commands--custom-handlers))
+
+(defun effect-ui-commands-unregister (method)
+  "Remove any registered custom RPC handler for METHOD."
+  (remhash method effect-ui-commands--custom-handlers))
+
+;; -----------------------------------------------------------------------------
 ;; Protocol Dispatch Registration
 ;; -----------------------------------------------------------------------------
 
@@ -263,9 +286,15 @@
       ("editBuffer"
        (effect-ui-commands--open-edit-buffer conn req-id args))
       (_
-       (effect-ui-protocol-send-cmd-error
-        conn req-id "UNKNOWN_METHOD"
-        (format "Unknown EmacsCommand method: %s" method))))))
+       (if-let* ((custom-fn (gethash method effect-ui-commands--custom-handlers)))
+           (condition-case err
+               (funcall custom-fn conn req-id mount-id args)
+             (error
+              (effect-ui-protocol-send-cmd-error
+               conn req-id "HANDLER_ERROR" (error-message-string err))))
+         (effect-ui-protocol-send-cmd-error
+          conn req-id "UNKNOWN_METHOD"
+          (format "Unknown EmacsCommand method: %s" method)))))))
 
 (defun effect-ui-commands--handle-cancel (conn msg)
   "Handle an incoming `cmdCancel' message MSG on CONN."
