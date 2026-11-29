@@ -1,0 +1,14 @@
+{
+  "name": "@effect/ui-emacs-example-playground",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
+    "@effect/ui-emacs": "workspace:*",
+    "effect": "^4.1.6"
+  }
+}

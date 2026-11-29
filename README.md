@@ -18,22 +18,31 @@ An Emacs-native rendering backend, element vocabulary, and headless component ki
 - `packages/ui-emacs` (`@effect/ui-emacs`, `@effect/ui-emacs/kit`, `@effect/ui-emacs/testing`): TypeScript vocabulary, batched host, protocol codecs, bridge/daemon transports, commands, subscriptions, headless kit, and test doubles.
 - `elisp/`: `effect-ui.el`, `effect-ui-protocol.el`, `effect-ui-dom.el`, `effect-ui-input.el`, `effect-ui-commands.el`, `effect-ui-layout.el`, plus ERT suites in `elisp/test/`.
 - `examples/`:
+  - `examples/playground` — **Effect UI Studio** (Storybook-like interactive gallery of all 52 kit primitives, live Knobs, Actions event log, syntax-highlighted source snippets, and `filenotify` hot-reload on save)
   - `examples/counter` — Counter with `DelayReset` Command & `Stream.tick` Subscription
   - `examples/tasks` — Full task dashboard (`headerLine`, `Accordion`, inline filter, `completingRead`, `editBuffer`, `yOrNP`, `Toaster`)
   - `examples/daemon-demo` — Multi-buffer shared-state Unix-socket daemon
 - [docs/design-spec.md](docs/design-spec.md) — Architecture & wire protocol v0.1 specification.
 
-## Quick Start in Emacs
+## Quick Start: Live Component Playground (Storybook-like)
+
+Launch the interactive component playground directly inside Emacs:
 
 ```elisp
 (add-to-list 'load-path "~/Work/effect-ui-emacs/elisp")
-(require 'effect-ui)
-
-;; Launch the Tasks Dashboard example over stdio:
-(effect-ui-start-process
- "effect-ui-tasks"
- (list "node" (expand-file-name "~/Work/effect-ui-emacs/examples/tasks/src/main.ts")))
+(require 'effect-ui-playground)
+;; Then run:
+;;   M-x effect-ui-playground            — open *Effect UI Playground*
+;;   M-x effect-ui-playground-edit-story — edit a story side-by-side (auto-reloads on save!)
 ```
+
+Or try it immediately in a clean Emacs frame from your terminal:
+
+```sh
+emacs -Q -L ~/Work/effect-ui-emacs/elisp -l effect-ui-playground -f effect-ui-playground
+```
+
+Inside `*Effect UI Playground*`: `TAB`/`S-TAB` cycles interactive widgets, `s` jumps stories via `completing-read`, `[`/`]` steps stories, `d` toggles disabled, `v` shows the story's TypeScript source snippet, `a` toggles the live Actions event log, `r` resets the current story, and saving any `.ts` file under `examples/playground/src/` hot-reloads automatically.
 
 ## Development & Tests
 

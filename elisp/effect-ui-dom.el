@@ -595,6 +595,10 @@ Returns non-nil if an event was emitted over the connection."
           (effect-ui-input-submit-at-point))
          ((and (equal key "RET") node (eq (effect-ui-node-tag node) 'textarea))
           (newline))
+         ((member key '("TAB" "<tab>"))
+          (effect-ui-next-interactive))
+         ((member key '("<backtab>" "S-TAB"))
+          (effect-ui-prev-interactive))
          ((and (= (length vec) 1) (characterp (aref vec 0))
                (>= (aref vec 0) 32) (/= (aref vec 0) 127))
           (call-interactively #'self-insert-command))
@@ -603,12 +607,63 @@ Returns non-nil if an event was emitted over the connection."
      ((effect-ui-dom-trigger-at-point key "keyboard")
       nil)
      (t
-      ;; Fall back to standard special-mode / global binding when no node at
-      ;; point claims this key.
+      ;; Fall back to mode-map / global binding when no node at point claims this key.
       (let* ((effect-ui-active-keymap nil)
-             (fallback (lookup-key special-mode-map vec)))
-        (when (commandp fallback)
+             (fallback (or (and (boundp 'effect-ui-mode-map)
+                                (let ((cmd (lookup-key effect-ui-mode-map vec)))
+                                  (and (commandp cmd) cmd)))
+                           (key-binding vec t))))
+        (when (and (commandp fallback)
+                   (not (eq fallback #'effect-ui-dispatch-key)))
           (call-interactively fallback)))))))
+
+(defun effect-ui-dom--interactive-node-p (node)
+  "Return non-nil if NODE is an attached interactive widget (button, link, input, or key/press handler)."
+  (and node
+       (not (effect-ui-node-detached-p node))
+       (eq (effect-ui-node-kind node) 'element)
+       (not (effect-ui-layout-chrome-tag-p (effect-ui-node-tag node)))
+       (or (memq (effect-ui-node-tag node) '(button link input textarea))
+           (assoc "press" (effect-ui-node-events node))
+           (assoc "toggle" (effect-ui-node-events node)))
+       (let ((disabled (gethash "disabled" (effect-ui-node-props node)))
+             (hidden (gethash "hidden" (effect-ui-node-props node))))
+         (and (not (and disabled (not (eq disabled :false))))
+              (not (and hidden (not (eq hidden :false))))))))
+
+(defun effect-ui-dom--interactive-positions (mount)
+  "Return a sorted, deduplicated list of buffer start positions for interactive nodes."
+  (let ((positions nil))
+    (maphash
+     (lambda (_id node)
+       (when (effect-ui-dom--interactive-node-p node)
+         (let ((s (marker-position (effect-ui-node-start node)))
+               (e (marker-position (effect-ui-node-end node))))
+           (when (and s e (< s e))
+             (push s positions)))))
+     (effect-ui-mount-nodes mount))
+    (cl-delete-duplicates (sort positions #'<))))
+
+(defun effect-ui-next-interactive (&optional arg)
+  "Move point forward to the next interactive `@effect/ui-emacs' widget (wraps around)."
+  (interactive "p")
+  (when-let* ((mount effect-ui-dom--mount)
+              (positions (effect-ui-dom--interactive-positions mount)))
+    (let* ((count (or arg 1))
+           (cur (point))
+           (target
+            (if (>= count 0)
+                (or (cl-find-if (lambda (p) (> p cur)) positions)
+                    (car positions))
+              (or (cl-find-if (lambda (p) (< p cur)) (reverse positions))
+                  (car (last positions))))))
+      (when target
+        (goto-char target)))))
+
+(defun effect-ui-prev-interactive (&optional arg)
+  "Move point backward to the previous interactive `@effect/ui-emacs' widget."
+  (interactive "p")
+  (effect-ui-next-interactive (- (or arg 1))))
 
 (defun effect-ui-dispatch-mouse (event)
   "Dispatch mouse click EVENT to the innermost press/toggle node at click point."

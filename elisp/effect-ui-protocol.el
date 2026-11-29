@@ -146,13 +146,18 @@
   "Feed raw string CHUNK into CONN, decoding and dispatching complete NDJSON lines."
   (let ((buf (concat (effect-ui-connection-buffer conn) chunk))
         (start 0)
+        (lines nil)
         nl)
     (while (setq nl (string-search "\n" buf start))
       (let ((line (string-trim-right (substring buf start nl) "\r")))
         (setq start (1+ nl))
         (when (> (length line) 0)
-          (effect-ui-protocol--dispatch conn (effect-ui-protocol-decode line)))))
-    (setf (effect-ui-connection-buffer conn) (substring buf start))))
+          (push line lines))))
+    ;; Update buffer BEFORE dispatching so any re-entrant process I/O cannot
+    ;; corrupt or replay partial lines.
+    (setf (effect-ui-connection-buffer conn) (substring buf start))
+    (dolist (line (nreverse lines))
+      (effect-ui-protocol--dispatch conn (effect-ui-protocol-decode line)))))
 
 (defun effect-ui-protocol-process-filter (conn)
   "Return a process filter function bound to CONN."

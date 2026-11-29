@@ -15,6 +15,7 @@ import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import type * as Scope from "effect/Scope"
 import type { Readable, Writable } from "node:stream"
 import * as Protocol from "./EmacsProtocol.ts"
@@ -398,13 +399,16 @@ export const makeFromStreams = (
 export const stdioLayer = (options?: {
   readonly serverName?: string | undefined
 }): Layer.Layer<EmacsBridge> =>
-  Layer.effect(
-    EmacsBridge,
-    makeFromStreams({
-      input: process.stdin,
-      output: process.stdout,
-      serverName: options?.serverName
-    })
+  Layer.merge(
+    Layer.effect(
+      EmacsBridge,
+      makeFromStreams({
+        input: process.stdin,
+        output: process.stdout,
+        serverName: options?.serverName
+      })
+    ),
+    Layer.succeed(Logger.LogToStderr, true)
   )
 
 /**

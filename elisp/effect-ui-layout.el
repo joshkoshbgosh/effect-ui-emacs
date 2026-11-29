@@ -153,13 +153,19 @@
   (let ((found nil))
     (cl-labels
         ((walk (node)
-           (when (and node (not found) (not (eq (effect-ui-node-kind node) 'container)))
+           (when (and node (not found))
              (if (eq (effect-ui-node-tag node) tag)
                  (setq found node)
                (dolist (cid (effect-ui-node-children node))
                  (walk (effect-ui-dom--node mount cid)))))))
       (walk (effect-ui-mount-root mount)))
     found))
+
+(defun effect-ui-layout--escape-mode-line (str)
+  "Escape literal `%' signs in STR so `mode-line-format' renders them verbatim."
+  (if (and (stringp str) (string-search "%" str))
+      (replace-regexp-in-string "%" "%%" str t t)
+    str))
 
 (defun effect-ui-layout-sync-chrome (mount)
   "Synchronize buffer-local header/mode/tab lines from MOUNT's chrome nodes."
@@ -169,17 +175,20 @@
           (tl (effect-ui-layout--find-chrome-node mount 'tabLine)))
       (if hdr
           (setq-local header-line-format
-                      (effect-ui-layout-render-node-string mount hdr))
+                      (effect-ui-layout--escape-mode-line
+                       (effect-ui-layout-render-node-string mount hdr)))
         (when (local-variable-p 'header-line-format)
           (kill-local-variable 'header-line-format)))
       (if ml
           (setq-local mode-line-format
-                      (effect-ui-layout-render-node-string mount ml))
+                      (effect-ui-layout--escape-mode-line
+                       (effect-ui-layout-render-node-string mount ml)))
         (when (local-variable-p 'mode-line-format)
           (kill-local-variable 'mode-line-format)))
       (if tl
           (setq-local tab-line-format
-                      (effect-ui-layout-render-node-string mount tl))
+                      (effect-ui-layout--escape-mode-line
+                       (effect-ui-layout-render-node-string mount tl)))
         (when (local-variable-p 'tab-line-format)
           (kill-local-variable 'tab-line-format))))))
 

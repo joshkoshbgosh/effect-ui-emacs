@@ -25,7 +25,11 @@
 
 (defvar-keymap effect-ui-mode-map
   :doc "Base keymap for `effect-ui-mode' buffers."
-  :parent special-mode-map)
+  :parent special-mode-map
+  "TAB" #'effect-ui-next-interactive
+  "<tab>" #'effect-ui-next-interactive
+  "<backtab>" #'effect-ui-prev-interactive
+  "S-TAB" #'effect-ui-prev-interactive)
 
 (defvar-local effect-ui-active-keymap nil
   "Buffer-local keymap holding keys dynamically claimed by mounted components.")
@@ -53,11 +57,13 @@ Returns an `effect-ui-connection' with DOM and command handlers attached.
 ON-HELLO-ACK, if non-nil, is called with (CONN MSG) once the server
 acknowledges the handshake."
   (let* ((conn (effect-ui-connection-create :on-hello-ack on-hello-ack))
+         (stderr-buf (get-buffer-create (format "*%s-stderr*" name)))
          (proc (make-process
                 :name name
                 :command command
                 :connection-type 'pipe
                 :coding 'utf-8-unix
+                :stderr stderr-buf
                 :noquery t
                 :filter (effect-ui-protocol-process-filter conn))))
     (setf (effect-ui-connection-process conn) proc)
