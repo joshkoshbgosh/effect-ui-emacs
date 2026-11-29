@@ -1,0 +1,19 @@
+{
+  "name": "effect-ui-emacs-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --recursive --filter \"./packages/*\" run build",
+    "check": "tsc -b tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:elisp": "${EMACS:-emacs} --batch -L elisp -L elisp/test -l ert -l effect-ui-protocol-test -f ert-run-tests-batch-and-exit"
+  },
+  "devDependencies": {
+    "@effect/vitest": "^4.1.6",
+    "@types/node": "^24.0.0",
+    "effect": "^4.1.6",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  }
+}

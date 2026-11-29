@@ -1,0 +1,45 @@
+{
+  "name": "@effect/ui-emacs",
+  "type": "module",
+  "version": "0.0.0",
+  "license": "MIT",
+  "description": "Emacs-native rendering backend, element vocabulary, and headless kit for @effect/ui",
+  "sideEffects": [],
+  "exports": {
+    "./package.json": "./package.json",
+    ".": "./src/index.ts",
+    "./kit": "./src/kit/index.ts",
+    "./testing": "./src/testing/index.ts",
+    "./*": "./src/*.ts",
+    "./internal/*": null,
+    "./index": null,
+    "./*/index": null
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./package.json": "./package.json",
+      ".": "./dist/index.js",
+      "./kit": "./dist/kit/index.js",
+      "./testing": "./dist/testing/index.js",
+      "./*": "./dist/*.js",
+      "./internal/*": null,
+      "./index": null,
+      "./*/index": null
+    }
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.src.json",
+    "check": "tsc -b tsconfig.json"
+  },
+  "peerDependencies": {
+    "@effect/ui": "*",
+    "effect": "^4.1.4"
+  },
+  "devDependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@main",
+    "@effect/vitest": "^4.1.6",
+    "@types/node": "^24.0.0",
+    "effect": "^4.1.6"
+  }
+}

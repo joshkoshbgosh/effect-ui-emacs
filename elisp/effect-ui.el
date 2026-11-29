@@ -1,0 +1,77 @@
+;;; effect-ui.el --- Emacs-native rendering backend for @effect/ui -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "29.1"))
+;; Keywords: ui, tools, processes
+
+;;; Commentary:
+;; Public entry point for `@effect/ui-emacs'.  Provides `effect-ui-mode'
+;; (derived from `special-mode' with clean extension seams for optional modal
+;; editing layers) and process/socket connection helpers.
+
+;;; Code:
+
+(require 'effect-ui-protocol)
+
+(defgroup effect-ui nil
+  "Emacs-native rendering backend for Effect UI."
+  :group 'applications
+  :prefix "effect-ui-")
+
+(defvar-keymap effect-ui-mode-map
+  :doc "Base keymap for `effect-ui-mode' buffers."
+  :parent special-mode-map)
+
+(defvar-local effect-ui-active-keymap nil
+  "Buffer-local keymap holding keys dynamically claimed by mounted components.")
+
+(defvar effect-ui-enter-editable-hook nil
+  "Hook run when point enters an inline editable `effect-ui' field.")
+
+(defvar effect-ui-leave-editable-hook nil
+  "Hook run when point leaves an inline editable `effect-ui' field.")
+
+(defun effect-ui-editable-at-point-p (&optional pos)
+  "Return non-nil if POS (default `point') lies inside an inline editable field."
+  (not (null (get-text-property (or pos (point)) 'effect-ui-editable))))
+
+(define-derived-mode effect-ui-mode special-mode "Effect-UI"
+  "Major mode for buffers rendered by `@effect/ui-emacs'."
+  :group 'effect-ui
+  (setq-local buffer-read-only t)
+  (setq-local truncate-lines nil))
+
+(defun effect-ui-start-process (name command &optional on-hello-ack)
+  "Spawn subprocess COMMAND under NAME over stdio pipes and send `hello'.
+Returns an `effect-ui-connection'.  ON-HELLO-ACK, if non-nil, is called with
+\(CONN MSG) once the server acknowledges the handshake."
+  (let* ((conn (effect-ui-connection-create :on-hello-ack on-hello-ack))
+         (proc (make-process
+                :name name
+                :command command
+                :connection-type 'pipe
+                :coding 'utf-8-unix
+                :noquery t
+                :filter (effect-ui-protocol-process-filter conn))))
+    (setf (effect-ui-connection-process conn) proc)
+    (effect-ui-protocol-send-hello conn)
+    conn))
+
+(defun effect-ui-connect-socket (name socket-path &optional on-hello-ack)
+  "Connect to a shared `@effect/ui-emacs' daemon at Unix SOCKET-PATH.
+Returns an `effect-ui-connection' and immediately sends `hello'."
+  (let* ((conn (effect-ui-connection-create :on-hello-ack on-hello-ack))
+         (proc (make-network-process
+                :name name
+                :family 'local
+                :service socket-path
+                :coding 'utf-8-unix
+                :noquery t
+                :filter (effect-ui-protocol-process-filter conn))))
+    (setf (effect-ui-connection-process conn) proc)
+    (effect-ui-protocol-send-hello conn)
+    conn))
+
+(provide 'effect-ui)
+;;; effect-ui.el ends here
