@@ -60,6 +60,7 @@
   (events nil)      ; alist of (event-name . options-alist)
   (keymap nil)      ; alist of (chord-string . event-name)
   (overlay nil)     ; optional overlay (for hidden/invisible)
+  (placeholder-overlay nil) ; optional overlay for inline field placeholder
   (detached-p t))
 
 (cl-defstruct (effect-ui-mount
@@ -74,10 +75,14 @@
   root
   (last-seq 0)
   (last-point-node-id nil)
+  (editable-count 0)
   (claimed-chords (make-hash-table :test 'equal)))
 
 (defvar-local effect-ui-dom--mount nil
   "Buffer-local `effect-ui-mount' struct for the current `effect-ui-mode' buffer.")
+
+(defvar effect-ui-dom--in-commit nil
+  "Dynamically bound to t while `effect-ui-dom-apply-commit' mutates a buffer.")
 
 ;; -----------------------------------------------------------------------------
 ;; Face & Property Conversion
@@ -238,8 +243,22 @@ node's own trailing newline) plus right siblings and ancestors."
         (push item out))
       (nreverse out))))
 
+(defun effect-ui-dom--editable-node-p (node)
+  "Return non-nil if NODE is an inline editable `input' or `textarea'."
+  (and node
+       (eq (effect-ui-node-kind node) 'element)
+       (memq (effect-ui-node-tag node) '(input textarea))))
+
+(defun effect-ui-dom--sync-buffer-read-only (mount)
+  "Keep buffer read-only unless MOUNT has at least one attached editable field."
+  (setq-local buffer-read-only (<= (effect-ui-mount-editable-count mount) 0)))
+
 (defun effect-ui-dom--detach-markers-recursive (mount node)
   "Free markers and overlays on NODE and all its descendants, marking detached."
+  (when (and (not (effect-ui-node-detached-p node))
+             (effect-ui-dom--editable-node-p node))
+    (cl-decf (effect-ui-mount-editable-count mount))
+    (effect-ui-dom--sync-buffer-read-only mount))
   (effect-ui-dom--free-marker (effect-ui-node-start node))
   (effect-ui-dom--free-marker (effect-ui-node-content-end node))
   (effect-ui-dom--free-marker (effect-ui-node-end node))
@@ -250,6 +269,9 @@ node's own trailing newline) plus right siblings and ancestors."
   (when-let* ((ov (effect-ui-node-overlay node)))
     (delete-overlay ov)
     (setf (effect-ui-node-overlay node) nil))
+  (when-let* ((pov (effect-ui-node-placeholder-overlay node)))
+    (delete-overlay pov)
+    (setf (effect-ui-node-placeholder-overlay node) nil))
   (dolist (child-id (effect-ui-node-children node))
     (when-let* ((child (effect-ui-dom--node mount child-id)))
       (effect-ui-dom--detach-markers-recursive mount child))))
@@ -277,6 +299,9 @@ node's own trailing newline) plus right siblings and ancestors."
        (make-string 40 (string-to-char ch))))
     ('spacer
      (propertize " " 'display '(space :align-to right)))
+    ((or 'input 'textarea)
+     (let ((val (or (gethash "value" (effect-ui-node-props node)) "")))
+       (concat (if (stringp val) val (format "%s" val)) " ")))
     (_ nil)))
 
 (defun effect-ui-dom--compose-faces (mount node)
@@ -346,33 +371,40 @@ node's own trailing newline) plus right siblings and ancestors."
         (setf (effect-ui-node-overlay node) nil)))
       ;; Apply properties on leaf spans (text or void); container nodes recurse
       ;; so innermost node's id and composed faces always win.
-      (if (or (eq (effect-ui-node-kind node) 'text)
-              (null (effect-ui-node-children node)))
-          (when (< s ce)
-            (let* ((face (effect-ui-dom--compose-faces mount node))
-                   (indent (effect-ui-dom--compose-indent mount node))
-                   (help (gethash "helpEcho" (effect-ui-node-props node)))
-                   (pressable (effect-ui-dom--has-press-ancestor-p mount node)))
-              (put-text-property s ce 'effect-ui-node-id (effect-ui-node-id node))
-              (if face
-                  (put-text-property s ce 'face face)
-                (remove-text-properties s ce '(face nil)))
-              (if (> indent 0)
-                  (let ((prefix (make-string indent ?\s)))
-                    (put-text-property s ce 'line-prefix prefix)
-                    (put-text-property s ce 'wrap-prefix prefix))
-                (remove-text-properties s ce '(line-prefix nil wrap-prefix nil)))
-              (if help
-                  (put-text-property s ce 'help-echo help)
-                (remove-text-properties s ce '(help-echo nil)))
-              (if pressable
-                  (put-text-property s ce 'mouse-face 'highlight)
-                (remove-text-properties s ce '(mouse-face nil)))))
+      (cond
+       ((effect-ui-dom--editable-node-p node)
+        (when (fboundp 'effect-ui-input-style-field)
+          (effect-ui-input-style-field mount node)))
+       ((or (eq (effect-ui-node-kind node) 'text)
+            (null (effect-ui-node-children node)))
+        (when (< s ce)
+          (let* ((face (effect-ui-dom--compose-faces mount node))
+                 (indent (effect-ui-dom--compose-indent mount node))
+                 (help (gethash "helpEcho" (effect-ui-node-props node)))
+                 (pressable (effect-ui-dom--has-press-ancestor-p mount node)))
+            (put-text-property s ce 'effect-ui-node-id (effect-ui-node-id node))
+            (put-text-property s ce 'read-only t)
+            (if face
+                (put-text-property s ce 'face face)
+              (remove-text-properties s ce '(face nil)))
+            (if (> indent 0)
+                (let ((prefix (make-string indent ?\s)))
+                  (put-text-property s ce 'line-prefix prefix)
+                  (put-text-property s ce 'wrap-prefix prefix))
+              (remove-text-properties s ce '(line-prefix nil wrap-prefix nil)))
+            (if help
+                (put-text-property s ce 'help-echo help)
+              (remove-text-properties s ce '(help-echo nil)))
+            (if pressable
+                (put-text-property s ce 'mouse-face 'highlight)
+              (remove-text-properties s ce '(mouse-face nil))))))
+       (t
         ;; Recurse into children; also stamp node-id on any trailing newline
         (dolist (child-id (effect-ui-node-children node))
-          (effect-ui-dom--apply-props-recursive mount (effect-ui-dom--node mount child-id))))
+          (effect-ui-dom--apply-props-recursive mount (effect-ui-dom--node mount child-id)))))
       (when (< ce e)
-        (put-text-property ce e 'effect-ui-node-id (effect-ui-node-id node))))))
+        (put-text-property ce e 'effect-ui-node-id (effect-ui-node-id node))
+        (put-text-property ce e 'read-only t)))))
 
 (defun effect-ui-dom--materialize-subtree (mount node pos)
   "Attach NODE and its existing children into the buffer at POS.
@@ -381,6 +413,9 @@ Assumes NODE is already linked into its parent's `children' list."
         (effect-ui-node-content-end node) (effect-ui-dom--make-marker pos)
         (effect-ui-node-end node) (effect-ui-dom--make-marker pos)
         (effect-ui-node-detached-p node) nil)
+  (when (effect-ui-dom--editable-node-p node)
+    (cl-incf (effect-ui-mount-editable-count mount))
+    (effect-ui-dom--sync-buffer-read-only mount))
   ;; Own trailing newline for line-block tags before attaching children
   ;; (so children insert at `content-end', strictly before the trailing `\n')
   (when (effect-ui-dom--line-block-p node)
@@ -411,6 +446,7 @@ Assumes NODE is already linked into its parent's `children' list."
     ;; `press' / `toggle' handlers work immediately when present at point.
     (keymap-set map "RET" #'effect-ui-dispatch-key)
     (keymap-set map "TAB" #'effect-ui-dispatch-key)
+    (keymap-set map "C-c C-c" #'effect-ui-dispatch-key)
     (keymap-set map "<mouse-1>" #'effect-ui-dispatch-mouse)
     (maphash
      (lambda (chord count)
@@ -498,15 +534,38 @@ Returns non-nil if an event was emitted over the connection."
 (defun effect-ui-dispatch-key ()
   "Single interactive command dispatching claimed component key bindings."
   (interactive)
-  (let* ((key (key-description (this-command-keys-vector)))
-         (handled (effect-ui-dom-trigger-at-point key "keyboard")))
-    (unless handled
+  (let* ((vec (this-command-keys-vector))
+         (key (key-description vec))
+         (in-editable (and (fboundp 'effect-ui-editable-at-point-p)
+                           (effect-ui-editable-at-point-p))))
+    (cond
+     ;; Inside an inline editable field: let typing/newline work naturally,
+     ;; while RET submits single-line `input' and C-c C-c submits `textarea'.
+     (in-editable
+      (let* ((mount effect-ui-dom--mount)
+             (node (and mount (fboundp 'effect-ui-input-find-editable-node)
+                        (effect-ui-input-find-editable-node mount (point)))))
+        (cond
+         ((and (equal key "RET") node (eq (effect-ui-node-tag node) 'input))
+          (effect-ui-input-submit-at-point))
+         ((and (equal key "C-c C-c") node (eq (effect-ui-node-tag node) 'textarea))
+          (effect-ui-input-submit-at-point))
+         ((and (equal key "RET") node (eq (effect-ui-node-tag node) 'textarea))
+          (newline))
+         ((and (= (length vec) 1) (characterp (aref vec 0))
+               (>= (aref vec 0) 32) (/= (aref vec 0) 127))
+          (call-interactively #'self-insert-command))
+         (t
+          (effect-ui-dom-trigger-at-point key "keyboard")))))
+     ((effect-ui-dom-trigger-at-point key "keyboard")
+      nil)
+     (t
       ;; Fall back to standard special-mode / global binding when no node at
       ;; point claims this key.
       (let* ((effect-ui-active-keymap nil)
-             (fallback (lookup-key special-mode-map (this-command-keys-vector))))
+             (fallback (lookup-key special-mode-map vec)))
         (when (commandp fallback)
-          (call-interactively fallback))))))
+          (call-interactively fallback)))))))
 
 (defun effect-ui-dispatch-mouse (event)
   "Dispatch mouse click EVENT to the innermost press/toggle node at click point."
@@ -572,15 +631,28 @@ Returns non-nil if an event was emitted over the connection."
            (if (null val)
                (remhash name (effect-ui-node-props node))
              (puthash name val (effect-ui-node-props node)))
-           ;; Property-only fast path: restyle in place without mutating text
            (unless (effect-ui-node-detached-p node)
-             (if (and (eq (effect-ui-node-tag node) 'separator) (equal name "char"))
-                 (let ((s (marker-position (effect-ui-node-start node)))
-                       (ce (marker-position (effect-ui-node-content-end node))))
-                   (when (< s ce) (delete-region s ce))
-                   (effect-ui-dom--insert-into-leaf mount node (effect-ui-dom--void-text node))
-                   (effect-ui-dom--apply-props-recursive mount node))
-               (effect-ui-dom--apply-props-recursive mount node))))))
+             (cond
+              ((and (effect-ui-dom--editable-node-p node) (equal name "value"))
+               (let* ((next-val (if (stringp val) val (if (null val) "" (format "%s" val))))
+                      (cur-val (and (fboundp 'effect-ui-input-field-value)
+                                    (effect-ui-input-field-value node))))
+                 (unless (equal cur-val next-val)
+                   (let ((s (marker-position (effect-ui-node-start node)))
+                         (ce (marker-position (effect-ui-node-content-end node))))
+                     ;; Replace [s, ce) with next-val + sentinel space
+                     (when (< s ce) (delete-region s ce))
+                     (effect-ui-dom--insert-into-leaf mount node (concat next-val " "))
+                     (effect-ui-dom--apply-props-recursive mount node)))))
+              ((and (eq (effect-ui-node-tag node) 'separator) (equal name "char"))
+               (let ((s (marker-position (effect-ui-node-start node)))
+                     (ce (marker-position (effect-ui-node-content-end node))))
+                 (when (< s ce) (delete-region s ce))
+                 (effect-ui-dom--insert-into-leaf mount node (effect-ui-dom--void-text node))
+                 (effect-ui-dom--apply-props-recursive mount node)))
+              (t
+               ;; Property-only fast path: restyle in place without mutating text
+               (effect-ui-dom--apply-props-recursive mount node)))))))
 
       ("insertBefore"
        (let* ((parent-id (nth 1 op))
@@ -679,7 +751,8 @@ Returns non-nil if an event was emitted over the connection."
 (defun effect-ui-dom-apply-commit (mount ops &optional seq)
   "Apply a batch of mutation OPS to MOUNT inside one `inhibit-read-only' tx."
   (with-current-buffer (effect-ui-mount-buffer mount)
-    (let* ((inhibit-read-only t)
+    (let* ((effect-ui-dom--in-commit t)
+           (inhibit-read-only t)
            (inhibit-modification-hooks t)
            (was-empty (= (point-min) (point-max)))
            (pt-snap (unless was-empty (effect-ui-dom--snapshot-point mount)))

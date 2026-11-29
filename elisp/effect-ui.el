@@ -14,6 +14,8 @@
 
 (require 'effect-ui-protocol)
 (require 'effect-ui-dom)
+(require 'effect-ui-input)
+(require 'effect-ui-commands)
 
 (defgroup effect-ui nil
   "Emacs-native rendering backend for Effect UI."
@@ -41,12 +43,14 @@
   "Major mode for buffers rendered by `@effect/ui-emacs'."
   :group 'effect-ui
   (setq-local buffer-read-only t)
-  (setq-local truncate-lines nil))
+  (setq-local truncate-lines nil)
+  (effect-ui-input-setup-buffer))
 
 (defun effect-ui-start-process (name command &optional on-hello-ack)
   "Spawn subprocess COMMAND under NAME over stdio pipes and send `hello'.
-Returns an `effect-ui-connection' with DOM handlers attached.  ON-HELLO-ACK,
-if non-nil, is called with (CONN MSG) once the server acknowledges the handshake."
+Returns an `effect-ui-connection' with DOM and command handlers attached.
+ON-HELLO-ACK, if non-nil, is called with (CONN MSG) once the server
+acknowledges the handshake."
   (let* ((conn (effect-ui-connection-create :on-hello-ack on-hello-ack))
          (proc (make-process
                 :name name
@@ -57,12 +61,14 @@ if non-nil, is called with (CONN MSG) once the server acknowledges the handshake
                 :filter (effect-ui-protocol-process-filter conn))))
     (setf (effect-ui-connection-process conn) proc)
     (effect-ui-dom-attach-handlers conn)
+    (effect-ui-commands-attach-handlers conn)
     (effect-ui-protocol-send-hello conn)
     conn))
 
 (defun effect-ui-connect-socket (name socket-path &optional on-hello-ack)
   "Connect to a shared `@effect/ui-emacs' daemon at Unix SOCKET-PATH.
-Returns an `effect-ui-connection' with DOM handlers attached and sends `hello'."
+Returns an `effect-ui-connection' with DOM and command handlers attached and
+sends `hello'."
   (let* ((conn (effect-ui-connection-create :on-hello-ack on-hello-ack))
          (proc (make-network-process
                 :name name
@@ -73,6 +79,7 @@ Returns an `effect-ui-connection' with DOM handlers attached and sends `hello'."
                 :filter (effect-ui-protocol-process-filter conn))))
     (setf (effect-ui-connection-process conn) proc)
     (effect-ui-dom-attach-handlers conn)
+    (effect-ui-commands-attach-handlers conn)
     (effect-ui-protocol-send-hello conn)
     conn))
 

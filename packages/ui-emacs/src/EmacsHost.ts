@@ -159,6 +159,10 @@ export const makeHost = (
   const root = new ShadowNode(0, "element", "root")
   const nodesById = new Map<number, ShadowNode>([[0, root]])
   const detached = new Set<ShadowNode>()
+  const wantedValue = new WeakMap<ShadowNode, string>()
+  const clientValue = new WeakMap<ShadowNode, string>()
+  const pendingRevert = new Set<ShadowNode>()
+  let revertScheduled = false
   let pendingOps: Array<Protocol.MutationOp> = []
 
   const flushOps = (): void => {
@@ -172,6 +176,28 @@ export const makeHost = (
       seq,
       ops
     })
+  }
+
+  const flushReverts = (): void => {
+    revertScheduled = false
+    for (const node of pendingRevert) {
+      if (nodesById.get(node.id) !== node) continue
+      const wanted = wantedValue.get(node)
+      if (wanted !== undefined && clientValue.get(node) !== wanted) {
+        clientValue.set(node, wanted)
+        pendingOps.push(["setProp", node.id, "value", wanted])
+      }
+    }
+    pendingRevert.clear()
+    flushOps()
+  }
+
+  const scheduleRevert = (node: ShadowNode): void => {
+    pendingRevert.add(node)
+    if (!revertScheduled) {
+      revertScheduled = true
+      queueMicrotask(flushReverts)
+    }
   }
 
   const host: Renderer.Host<ShadowNode> = {
@@ -214,6 +240,25 @@ export const makeHost = (
     },
 
     setProp(node, name, value) {
+      if (name === "value" && (node.tag === "input" || node.tag === "textarea")) {
+        if (value === undefined) {
+          wantedValue.delete(node)
+          if (!node.props.has(name)) return
+          node.props.delete(name)
+          pendingOps.push(["setProp", node.id, name, null])
+          return
+        }
+        const nextStr = String(value)
+        wantedValue.set(node, nextStr)
+        node.props.set(name, nextStr)
+        if (clientValue.get(node) === nextStr) {
+          // Emacs already displays this exact value (accepted user keystroke).
+          return
+        }
+        clientValue.set(node, nextStr)
+        pendingOps.push(["setProp", node.id, name, nextStr])
+        return
+      }
       const had = node.props.has(name)
       const current = node.props.get(name)
       if (value === undefined) {
@@ -329,18 +374,45 @@ export const makeHost = (
   }
 
   const dispatchEvent = (message: Protocol.EventMessage): boolean => {
-    let current = nodesById.get(message.nodeId)
+    const targetNode = nodesById.get(message.nodeId)
+    if (
+      targetNode !== undefined &&
+      message.event === "input" &&
+      (targetNode.tag === "input" || targetNode.tag === "textarea") &&
+      typeof message.payload === "object" &&
+      message.payload !== null &&
+      "value" in message.payload &&
+      typeof (message.payload as { readonly value?: unknown }).value === "string"
+    ) {
+      clientValue.set(
+        targetNode,
+        (message.payload as { readonly value: string }).value
+      )
+    }
+
+    let handled = false
+    let current = targetNode
     while (current !== undefined) {
       const entry = current.events
       if (entry !== undefined) {
         const handler = entry.handlers[message.event]
         if (handler !== undefined) {
-          return entry.dispatch(message.event, handler, message.payload)
+          handled = entry.dispatch(message.event, handler, message.payload)
+          break
         }
       }
       current = current.parent
     }
-    return false
+
+    if (
+      targetNode !== undefined &&
+      message.event === "input" &&
+      wantedValue.has(targetNode)
+    ) {
+      scheduleRevert(targetNode)
+    }
+
+    return handled
   }
 
   const unsubscribe = bridge.onMountEvent(mountId, (msg) => {

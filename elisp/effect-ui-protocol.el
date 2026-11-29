@@ -29,6 +29,7 @@
   send-fn          ; Function (LINE) -> nil; overrides `process-send-string' when set
   (buffer "")      ; Partial NDJSON line accumulator
   (mounts (make-hash-table :test 'equal)) ; mountId -> mount state
+  (active-cmds (make-hash-table :test 'equal)) ; reqId -> cancel-fn
   (hello-acked-p nil)
   (server-name nil)
   (handlers (make-hash-table :test 'equal)) ; op string -> (lambda (conn msg))

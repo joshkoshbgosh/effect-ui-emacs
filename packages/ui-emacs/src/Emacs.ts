@@ -363,56 +363,56 @@ export class VoidElement<
   }
 
   /** Sets the controlled text value of an `input` or `textarea`. */
-  value(
-    this: VoidElement<Msg, R, E, EmacsNode & { readonly tag: "input" | "textarea" }, "input" | "textarea">,
+  value<N extends EmacsNode & { readonly tag: "input" | "textarea" }>(
+    this: VoidElement<Msg, R, E, N, Tag>,
     value: string
   ): this {
     return this.prop("value", value) as any
   }
 
   /** Sets placeholder text for an `input` or `textarea`. */
-  placeholder(
-    this: VoidElement<Msg, R, E, EmacsNode & { readonly tag: "input" | "textarea" }, "input" | "textarea">,
+  placeholder<N extends EmacsNode & { readonly tag: "input" | "textarea" }>(
+    this: VoidElement<Msg, R, E, N, Tag>,
     placeholder: string | null
   ): this {
     return this.prop("placeholder", placeholder) as any
   }
 
   /** Sets alignment target for a `spacer` (`"right"`, `"center"`, or column number). */
-  align(
-    this: VoidElement<Msg, R, E, EmacsNode & { readonly tag: "spacer" }, "spacer">,
+  align<N extends EmacsNode & { readonly tag: "spacer" }>(
+    this: VoidElement<Msg, R, E, N, Tag>,
     align: "left" | "right" | "center" | number
   ): this {
     return this.prop("align", align) as any
   }
 
   /** Sets the raw text source of a `code` or `diff` leaf element. */
-  source(
-    this: VoidElement<Msg, R, E, EmacsNode & { readonly tag: "code" | "diff" }, "code" | "diff">,
+  source<N extends EmacsNode & { readonly tag: "code" | "diff" }>(
+    this: VoidElement<Msg, R, E, N, Tag>,
     source: string
   ): this {
     return this.prop("content", source) as any
   }
 
   /** Sets the Emacs major mode or language name for syntax highlighting a `code` block. */
-  language(
-    this: VoidElement<Msg, R, E, EmacsNode & { readonly tag: "code" }, "code">,
+  language<N extends EmacsNode & { readonly tag: "code" }>(
+    this: VoidElement<Msg, R, E, N, Tag>,
     language: string
   ): this {
     return this.prop("language", language) as any
   }
 
   /** Sets the target URL or location for a `link` element. */
-  href(
-    this: VoidElement<Msg, R, E, EmacsNode & { readonly tag: "link" }, "link">,
+  href<N extends EmacsNode & { readonly tag: "link" }>(
+    this: VoidElement<Msg, R, E, N, Tag>,
     url: string | undefined
   ): this {
     return this.prop("href", url) as any
   }
 
   /** Sets the separator character or width for a `separator` leaf element. */
-  char(
-    this: VoidElement<Msg, R, E, EmacsNode & { readonly tag: "separator" }, "separator">,
+  char<N extends EmacsNode & { readonly tag: "separator" }>(
+    this: VoidElement<Msg, R, E, N, Tag>,
     char: string
   ): this {
     return this.prop("char", char) as any
