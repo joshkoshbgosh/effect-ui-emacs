@@ -475,7 +475,7 @@ export const headerChrome = <Msg>(
       )
     ),
     h.spacer.align("right"),
-    opts.rightStatus && h.span.face({ foreground: theme.fgMuted, background: barBg, box: padBox }).children(`${opts.rightStatus}  `)
+    opts.rightStatus && h.span.face({ foreground: theme.fgMuted, background: barBg, box: padBox }).children(`  ${opts.rightStatus}  `)
   )
 }
 
@@ -510,7 +510,7 @@ export const modeLineChrome = <Msg>(
       )
     ),
     h.spacer.align("right"),
-    opts.rightText && h.span.face({ foreground: theme.fgSubtle, background: barBg, box: padBox }).children(`${opts.rightText}  `)
+    opts.rightText && h.span.face({ foreground: theme.fgSubtle, background: barBg, box: padBox }).children(`  ${opts.rightText}  `)
   )
 }
 
