@@ -581,7 +581,7 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
       theme
     })
 
-    const renderLeaf = (item: Item) => {
+    const renderLeaf = (item: Item, prefix: string) => {
       const set = (patch: Flow.Patch) => Msg.Control({ id: item.id, patch: clean(patch) })
       const isSel = item.id === model.last
       const content = isAscii(item.kind)
@@ -593,7 +593,14 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
         : isKit(item.kind)
           ? Specimen(h, {
               key: item.id,
-              props: { kind: item.kind, label: item.label, controls: item.controls ?? {} },
+              props: {
+                kind: item.kind,
+                label: item.label,
+                controls: item.controls ?? {},
+                prefix,
+                maxWidth: usableW,
+                palette: model.palette
+              },
               onEmit: { Changed: ({ patch }) => set(patch) }
             })
           : nativeView(h, item, set, theme)
@@ -617,14 +624,25 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
       )
     }
 
+    const approxCellWidth = (item: Item): number => {
+      const cutW = item.cut ? 6 : 0
+      const kitW = isKit(item.kind) ? item.kind.length + 3 : 0
+      return cutW + kitW + item.label.length + 4
+    }
+
     const renderItems = (list: ReadonlyArray<Item>, prefix: string): Array<View.Input<typeof Msg.Type, never>> => {
       const out: Array<View.Input<typeof Msg.Type, never>> = []
-      for (const group of rows(list)) {
+      const grouped = rows(list)
+      for (let gIdx = 0; gIdx < grouped.length; gIdx++) {
+        const group = grouped[gIdx]!
         // Grouped container (item with children) renders as a visual card/section block.
         if (group.length === 1 && group[0].children?.length) {
           const box = group[0]
           const isSel = box.id === model.last
           const frameFace = isSel ? theme.faces.borderFocus : theme.faces.border
+          const frameW = Math.max(28, ruleWidth - prefix.length)
+          const titleLen = (box.cut ? 6 : 0) + box.label.length
+          const tailFill = Math.max(2, frameW - titleLen - 5)
           out.push(
             h.row.key(`grp-hdr-${box.id}`).keymap(itemKeys(box.id)).children(
               prefix && h.span.face(theme.faces.border).children(prefix),
@@ -640,7 +658,8 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
                 )
                 .on("press", Msg.Select({ id: box.id }))
                 .helpEcho("Select group (c comment · x cut · D delete)")
-                .children(box.label)
+                .children(box.label),
+              h.span.face(frameFace).children(` ${"─".repeat(tailFill)}`)
             )
           )
           if (box.note.trim()) {
@@ -657,18 +676,53 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
             })
           }
           out.push(...renderItems(box.children!, `${prefix}│ `))
-          out.push(h.row.key(`grp-end-${box.id}`).face(frameFace).children(`${prefix}└─`))
+          out.push(
+            h.row.key(`grp-end-${box.id}`).face(frameFace).children(`${prefix}└${"─".repeat(Math.max(4, frameW - 2))}`)
+          )
+          if (prefix === "" && gIdx < grouped.length - 1) {
+            out.push(h.row.key(`grp-gap-${box.id}`).children(""))
+          }
           continue
         }
 
-        out.push(
-          h.row.key(group[0].id).children(
-            prefix && h.span.face(theme.faces.border).children(prefix),
-            group.map((item, n) =>
-              h.span.key(`cell-${item.id}`).children(n ? "   " : "", renderLeaf(item))
+        // Auto-wrap wide `beside` rows cleanly onto sub-rows without breaking mid-button.
+        const rowBudget = Math.max(36, usableW - prefix.length)
+        const subRows: Item[][] = [[]]
+        let curW = 0
+        for (const item of group) {
+          const w = approxCellWidth(item)
+          const sep = subRows[subRows.length - 1]!.length > 0 ? 3 : 0
+          if (subRows[subRows.length - 1]!.length > 0 && curW + sep + w > rowBudget) {
+            subRows.push([item])
+            curW = w
+          } else {
+            subRows[subRows.length - 1]!.push(item)
+            curW += sep + w
+          }
+        }
+
+        const isBlockSpecimen = (item: Item): boolean =>
+          item.kind === "Tabs" ||
+          item.kind === "Tab" ||
+          item.kind === "TabPanel" ||
+          item.kind === "Collapsible" ||
+          item.kind === "Accordion" ||
+          item.kind === "AccordionItem" ||
+          ((item.kind === "RadioGroup" || item.kind === "Radio" || item.kind === "CheckboxGroup" || item.kind === "CheckboxGroupItem") &&
+            (item.controls?.answers?.options?.length ?? 0) > Math.max(36, usableW - prefix.length - 16))
+
+        subRows.forEach((sub, sIdx) => {
+          const singleBlock = sub.length === 1 && isBlockSpecimen(sub[0]!)
+          const container = singleBlock ? h.box : h.row
+          out.push(
+            container.key(sIdx === 0 ? group[0].id : `${group[0].id}-wrap-${sIdx}`).children(
+              prefix && h.span.face(theme.faces.border).children(prefix),
+              sub.map((item, n) =>
+                h.span.key(`cell-${item.id}`).children(n ? "   " : "", renderLeaf(item, prefix))
+              )
             )
           )
-        )
+        })
         for (const item of group) {
           if (item.note.trim()) {
             const noteLines = L.wrapText(`${item.label} — ${item.note}`, Math.max(28, usableW - prefix.length - 5))
@@ -763,13 +817,15 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
         action("Edit", Msg.Feedback(), "Edit overall screen feedback (G)")
       ),
 
-      // Selected item toolbar
+      // Selected item toolbar (split cleanly across 2 rows so buttons never wrap mid-label)
       selected && h.row(""),
       selected && h.row.face(theme.faces.borderMuted).children("─".repeat(ruleWidth)),
       selected && h.row.children(
         h.span.face({ foreground: theme.accent, weight: "bold" }).children("▸ "),
-        h.span.face({ foreground: theme.fg, background: theme.cardBg, weight: "semi-bold" }).children(`Selected: ${selected.label}`),
-        "   ",
+        h.span.face({ foreground: theme.fg, background: theme.cardBg, weight: "semi-bold" }).children(`Selected: ${selected.label}`)
+      ),
+      selected && h.row.children(
+        "  ",
         action("Edit note", Msg.Note({ id: selected.id }), "Add or edit inline critique / behavior note (c)"),
         " ",
         action(
