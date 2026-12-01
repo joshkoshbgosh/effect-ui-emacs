@@ -954,7 +954,9 @@ Returns non-nil if an event was emitted over the connection."
   "Emit current viewport dimensions for MOUNT if subscribed to `resize'."
   (when (and mount (buffer-live-p (effect-ui-mount-buffer mount)))
     (let* ((buf (effect-ui-mount-buffer mount))
-           (win (or (get-buffer-window buf 'visible) (selected-window)))
+           (win (or (get-buffer-window buf 'visible)
+                    (get-buffer-window buf t)
+                    (selected-window)))
            (cols (if (and win (window-live-p win)) (window-body-width win) (frame-width)))
            (rows (if (and win (window-live-p win)) (window-body-height win) (frame-height)))
            (pw (and win (window-live-p win) (window-body-width win t)))

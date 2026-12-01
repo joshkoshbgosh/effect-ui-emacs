@@ -52,6 +52,7 @@ any other running composer session without prompting."
            (proc (and conn (effect-ui-connection-process conn)))
            (live (and proc (process-live-p proc))))
       (if (and live
+               (not force)
                effect-ui-composer--current-file
                (equal (expand-file-name effect-ui-composer--current-file) expanded)
                (get-buffer "*Effect UI Composer*"))

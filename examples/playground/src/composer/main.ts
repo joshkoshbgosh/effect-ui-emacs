@@ -1,10 +1,13 @@
 import * as Command from "@effect/ui/Command"
 import * as Sub from "@effect/ui/Subscription"
 import * as UiSchema from "@effect/ui/UiSchema"
+import type * as View from "@effect/ui/View"
 import * as Emacs from "@effect/ui-emacs/Emacs"
 import * as Bridge from "@effect/ui-emacs/EmacsBridge"
-import * as Host from "@effect/ui-emacs/EmacsHost"
 import * as Input from "@effect/ui-emacs/EmacsCommand"
+import * as Host from "@effect/ui-emacs/EmacsHost"
+import * as EmacsSub from "@effect/ui-emacs/EmacsSubscription"
+import { Components as C, Layout as L, Theme } from "@effect/ui-emacs/tui"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as S from "effect/Schema"
@@ -25,7 +28,28 @@ import * as Flow from "./Flow.ts"
 const path = process.argv[2]
 const file = openSketch(path)
 
+const PaletteSchema = S.Struct({
+  bg: S.optionalKey(S.NullOr(S.String)),
+  fg: S.optionalKey(S.NullOr(S.String)),
+  bgAlt: S.optionalKey(S.NullOr(S.String)),
+  bgElevated: S.optionalKey(S.NullOr(S.String)),
+  bgActive: S.optionalKey(S.NullOr(S.String)),
+  border: S.optionalKey(S.NullOr(S.String)),
+  fgMuted: S.optionalKey(S.NullOr(S.String)),
+  accent: S.optionalKey(S.NullOr(S.String)),
+  accentAlt: S.optionalKey(S.NullOr(S.String)),
+  link: S.optionalKey(S.NullOr(S.String)),
+  purple: S.optionalKey(S.NullOr(S.String)),
+  success: S.optionalKey(S.NullOr(S.String)),
+  warning: S.optionalKey(S.NullOr(S.String)),
+  error: S.optionalKey(S.NullOr(S.String)),
+  modeLineBg: S.optionalKey(S.NullOr(S.String)),
+  modeLineFg: S.optionalKey(S.NullOr(S.String))
+})
+
 const Msg = UiSchema.TaggedEnum({
+  Resize: { cols: S.Number, rows: S.Number },
+  ThemeUpdated: { palette: S.NullOr(PaletteSchema) },
   Palette: {},
   Picked: { choice: S.Option(S.String) },
   // One native prompt per step; the answer or C-g comes back here.
@@ -54,6 +78,9 @@ const Msg = UiSchema.TaggedEnum({
 
 const SnapshotSchema = S.Struct({ sketch: Sketch, last: S.String })
 const Model = S.Struct({
+  cols: S.Number,
+  rows: S.Number,
+  palette: S.NullOr(PaletteSchema),
   sketch: Sketch,
   last: S.String,
   status: S.String,
@@ -229,6 +256,9 @@ function commit(model: Model, job: Flow.Job): Snapshot | undefined {
 const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg }).make({
   init: $ => {
     const initial = $.set({
+      cols: 120,
+      rows: 36,
+      palette: null,
       sketch: file.initial,
       last: file.initial.items.at(-1)?.id ?? "",
       status: file.initial.revision !== undefined ? `Ready · v${file.initial.revision}` : "Ready",
@@ -241,12 +271,18 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
     return file.initial.items.length ? initial : initial.run(picker())
   },
   subscriptions: () => [
+    EmacsSub.onResize(({ cols, rows }) => Msg.Resize({ cols, rows })),
+    EmacsSub.onThemeChange(({ palette }) =>
+      Msg.ThemeUpdated({ palette: (palette ?? null) as typeof Model.Type["palette"] })
+    ),
     Sub.make(
       "sketch-watch",
       Stream.tick("350 millis").pipe(Stream.drop(1), Stream.map(() => Msg.DiskTick()))
     )
   ],
   update: {
+    Resize: ($, { cols, rows }) => $.evolve({ cols: Math.max(60, cols), rows: Math.max(20, rows) }),
+    ThemeUpdated: ($, { palette }) => $.evolve({ palette }),
     Select: ($, { id }) => $.evolve({ last: id }),
     Control: ($, { id, patch }) => $.evolve({
       last: id,
@@ -443,9 +479,43 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
     Status: ($, { text }) => $.evolve({ status: text })
   },
   view: (h, model) => {
+    const theme = Theme.fromPalette(model.palette)
     const selected = findItem(model.sketch.items, model.last)
-    const action = (title: string, message: typeof Msg.Type, hint: string) =>
-      h.button.face("button").on("press", message).helpEcho(hint).children(`[${title}]`)
+    const flat = allItems(model.sketch.items)
+    const cutCount = flat.filter(i => i.cut).length
+    const commentCount = flat.filter(i => i.note.trim()).length
+
+    const noteBg = Theme.mix(theme.canvas, theme.purple, theme.isDark ? 0.15 : 0.11)
+    const feedbackBg = Theme.mix(theme.canvas, theme.warning, theme.isDark ? 0.15 : 0.11)
+    const noticeBg = Theme.mix(theme.canvas, theme.warning, theme.isDark ? 0.16 : 0.12)
+    const usableW = Math.max(44, model.cols - 8)
+    const ruleWidth = Math.max(44, Math.min(usableW, 96))
+
+    type ActionTone = "neutral" | "accent" | "success" | "warning" | "danger"
+    const actionFace = (tone: ActionTone = "neutral"): Emacs.FaceAttrs => {
+      const base = tone === "accent"
+        ? theme.faces.pillAccent
+        : tone === "success"
+          ? theme.faces.pillSuccess
+          : tone === "warning"
+            ? theme.faces.pillWarning
+            : tone === "danger"
+              ? theme.faces.pillDanger
+              : theme.faces.pill
+      return { ...base, underline: false }
+    }
+    const action = (
+      title: string,
+      message: typeof Msg.Type,
+      hint: string,
+      tone: ActionTone = "neutral"
+    ) =>
+      h.span
+        .face(actionFace(tone))
+        .on("press", message)
+        .helpEcho(hint)
+        .children(`[${title}]`)
+
     const itemKeys = (id: string) => ({
       c: Msg.Note({ id }),
       i: Msg.Note({ id }),
@@ -459,8 +529,61 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
       RET: Msg.Rename({ id })
     })
 
+    const sketchTitle = model.sketch.title || basename(path)
+    const revTag = model.sketch.revision !== undefined ? `v${model.sketch.revision}` : undefined
+    const headerBadges = [
+      commentCount ? `${commentCount} note${commentCount === 1 ? "" : "s"}` : "",
+      cutCount ? `${cutCount} cut` : "",
+      model.dirty ? "● unsaved" : ""
+    ].filter(Boolean)
+    const headerRight = headerBadges.length > 0
+      ? headerBadges.join(" · ")
+      : `${flat.length} item${flat.length === 1 ? "" : "s"}`
+
+    const header = C.headerChrome(h, {
+      brand: "UI COMPOSER",
+      tabs: [
+        {
+          id: "sketch",
+          label: revTag ? `${sketchTitle} · ${revTag}` : sketchTitle,
+          active: true,
+          onPress: Msg.Feedback()
+        }
+      ],
+      rightStatus: headerRight,
+      theme
+    })
+
+    const footerHints = usableW < 108
+      ? [
+          { key: "a", label: "add" },
+          { key: "c", label: "comment" },
+          { key: "x", label: "cut" },
+          { key: "[/]", label: "move" },
+          { key: "G", label: "overall" },
+          { key: "W", label: "brief" },
+          { key: "C-x C-s", label: "save" }
+        ]
+      : [
+          { key: "a", label: "add" },
+          { key: "c", label: "comment" },
+          { key: "x", label: "cut" },
+          { key: "[/]", label: "reorder" },
+          { key: "m", label: "beside" },
+          { key: "G", label: "overall" },
+          { key: "W", label: "copy brief" },
+          { key: "C-x C-s", label: "save" }
+        ]
+
+    const footer = C.modeLineChrome(h, {
+      hints: footerHints,
+      rightText: usableW >= 120 ? L.truncateText(model.status, Math.max(12, usableW - 102)) : undefined,
+      theme
+    })
+
     const renderLeaf = (item: Item) => {
       const set = (patch: Flow.Patch) => Msg.Control({ id: item.id, patch: clean(patch) })
+      const isSel = item.id === model.last
       const content = isAscii(item.kind)
         ? AsciiPreview(h, {
             key: item.id,
@@ -473,53 +596,74 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
               props: { kind: item.kind, label: item.label, controls: item.controls ?? {} },
               onEmit: { Changed: ({ patch }) => set(patch) }
             })
-          : nativeView(h, item, set)
+          : nativeView(h, item, set, theme)
+
+      const leafFace: Emacs.FaceAttrs | undefined = item.cut
+        ? { foreground: theme.fgSubtle, strikeThrough: true }
+        : isSel
+          ? { background: theme.cardActiveBg }
+          : undefined
 
       return h.span.key(item.id).keymap(itemKeys(item.id)).children(
-        item.cut && h.span.face("warning").children("[CUT] "),
-        isKit(item.kind) && h.button.face("shadow").on("press", Msg.Select({ id: item.id }))
-          .helpEcho("Select this component").children(`${item.kind} › `),
+        item.cut && h.span.face({ ...theme.faces.pillDanger, underline: false }).children("[CUT] "),
+        isKit(item.kind) && h.span
+          .face({ foreground: theme.fgMuted, underline: false })
+          .on("press", Msg.Select({ id: item.id }))
+          .helpEcho("Select this component")
+          .children(`${item.kind} › `),
         h.span.on("press", Msg.Select({ id: item.id })).keymap(itemKeys(item.id))
-          .face(item.cut ? "shadow" : undefined)
+          .face(leafFace)
           .children(content)
       )
     }
 
-    const renderItems = (list: ReadonlyArray<Item>, prefix: string): Array<ReturnType<typeof h.row>> => {
-      const out: Array<ReturnType<typeof h.row>> = []
+    const renderItems = (list: ReadonlyArray<Item>, prefix: string): Array<View.Input<typeof Msg.Type, never>> => {
+      const out: Array<View.Input<typeof Msg.Type, never>> = []
       for (const group of rows(list)) {
         // Grouped container (item with children) renders as a visual card/section block.
         if (group.length === 1 && group[0].children?.length) {
           const box = group[0]
           const isSel = box.id === model.last
+          const frameFace = isSel ? theme.faces.borderFocus : theme.faces.border
           out.push(
             h.row.key(`grp-hdr-${box.id}`).keymap(itemKeys(box.id)).children(
-              prefix,
-              h.span.face("shadow").children("┌─ "),
-              box.cut && h.span.face("warning").children("[CUT] "),
-              h.button.face(box.cut ? "shadow" : isSel ? "bold" : "button")
+              prefix && h.span.face(theme.faces.border).children(prefix),
+              h.span.face(frameFace).children("┌─ "),
+              box.cut && h.span.face({ ...theme.faces.pillDanger, underline: false }).children("[CUT] "),
+              h.span
+                .face(
+                  box.cut
+                    ? { foreground: theme.fgSubtle, strikeThrough: true, underline: false }
+                    : isSel
+                      ? { foreground: theme.accent, background: theme.cardActiveBg, weight: "bold", underline: false }
+                      : { foreground: theme.fg, weight: "bold", underline: false }
+                )
                 .on("press", Msg.Select({ id: box.id }))
                 .helpEcho("Select group (c comment · x cut · D delete)")
                 .children(box.label)
             )
           )
           if (box.note.trim()) {
-            out.push(
-              h.row.key(`note-${box.id}`).keymap(itemKeys(box.id)).children(
-                `${prefix}│ `,
-                h.span.face("warning").children("↳ "),
-                h.span.face("italic").children(`${box.label} — ${box.note}`)
+            const notePrefix = `${prefix}│ `
+            const noteLines = L.wrapText(`${box.label} — ${box.note}`, Math.max(28, usableW - notePrefix.length - 3))
+            noteLines.forEach((line, idx) => {
+              out.push(
+                h.row.key(`note-${box.id}-${idx}`).keymap(itemKeys(box.id)).children(
+                  h.span.face(theme.faces.border).children(notePrefix),
+                  h.span.face({ foreground: theme.purple, background: noteBg, weight: "bold" }).children(idx === 0 ? "↳ " : "  "),
+                  h.span.face({ foreground: theme.fg, background: noteBg, slant: "italic" }).children(line)
+                )
               )
-            )
+            })
           }
           out.push(...renderItems(box.children!, `${prefix}│ `))
-          out.push(h.row.key(`grp-end-${box.id}`).face("shadow").children(`${prefix}└─`))
+          out.push(h.row.key(`grp-end-${box.id}`).face(frameFace).children(`${prefix}└─`))
           continue
         }
 
         out.push(
           h.row.key(group[0].id).children(
-            prefix,
+            prefix && h.span.face(theme.faces.border).children(prefix),
             group.map((item, n) =>
               h.span.key(`cell-${item.id}`).children(n ? "   " : "", renderLeaf(item))
             )
@@ -527,22 +671,27 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
         )
         for (const item of group) {
           if (item.note.trim()) {
-            out.push(
-              h.row.key(`note-${item.id}`).keymap(itemKeys(item.id)).children(
-                `${prefix}  `,
-                h.span.face("warning").children("↳ "),
-                h.span.face("italic").children(`${item.label} — ${item.note}`)
+            const noteLines = L.wrapText(`${item.label} — ${item.note}`, Math.max(28, usableW - prefix.length - 5))
+            noteLines.forEach((line, idx) => {
+              out.push(
+                h.row.key(`note-${item.id}-${idx}`).keymap(itemKeys(item.id)).children(
+                  prefix && h.span.face(theme.faces.border).children(prefix),
+                  "  ",
+                  h.span.face({ foreground: theme.purple, background: noteBg, weight: "bold" }).children(idx === 0 ? "↳ " : "  "),
+                  h.span.face({ foreground: theme.fg, background: noteBg, slant: "italic" }).children(line)
+                )
               )
-            )
+            })
           }
         }
       }
       return out
     }
 
-    const flat = allItems(model.sketch.items)
-    const cutCount = flat.filter(i => i.cut).length
-    const commentCount = flat.filter(i => i.note.trim()).length
+    const summaryBadges = [
+      commentCount ? `${commentCount} note${commentCount === 1 ? "" : "s"}` : "",
+      cutCount ? `${cutCount} cut` : ""
+    ].filter(Boolean).join(", ")
 
     return h.col.keymap({
       ...(selected ? itemKeys(model.last) : {}),
@@ -554,51 +703,81 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
       "C-/": Msg.Undo(),
       "C-x C-s": Msg.Save()
     }).children(
+      header,
+      footer,
+      h.row(""),
+
       // Optional agent-drafted header
       (model.sketch.title || model.sketch.revision !== undefined) && h.row.children(
-        h.span.face("bold").children(model.sketch.title || basename(path)),
-        model.sketch.revision !== undefined && h.span.face("shadow").children(`  v${model.sketch.revision}`),
-        (commentCount > 0 || cutCount > 0) && h.span.face("warning").children(
-          `  (${[commentCount ? `${commentCount} note${commentCount === 1 ? "" : "s"}` : "", cutCount ? `${cutCount} cut` : ""].filter(Boolean).join(", ")})`
+        h.span.face(theme.faces.title).children(sketchTitle),
+        model.sketch.revision !== undefined && h.span.children(
+          "  ",
+          h.span.face({ ...theme.faces.pill, underline: false }).children(` v${model.sketch.revision} `)
+        ),
+        summaryBadges && h.span.children(
+          "  ",
+          h.span.face({ ...theme.faces.pillWarning, underline: false }).children(` ${summaryBadges} `)
         )
       ),
-      model.sketch.summary && h.row.face("shadow").children(model.sketch.summary),
+      ...(model.sketch.summary
+        ? L.wrapText(model.sketch.summary, usableW).map((line, idx) =>
+            h.row.key(`summary-${idx}`).face({ foreground: theme.fgMuted, slant: "italic" }).children(line)
+          )
+        : []),
+      (model.sketch.title || model.sketch.revision !== undefined || model.sketch.summary) && h.row(""),
 
       // External update notice (only when local edits conflict with a new disk revision)
       model.diskNotice && h.row.children(
-        h.span.face("warning").children(`⚠ ${model.diskNotice}  `),
-        action("Reload latest", Msg.Reload(), "Load the latest revision from disk (undoable)"),
+        h.span.face({ foreground: theme.warning, background: noticeBg, weight: "bold" }).children("▎ ⚠ "),
+        h.span.face({ foreground: theme.fg, background: noticeBg }).children(`${model.diskNotice}  `),
+        action("Reload latest", Msg.Reload(), "Load the latest revision from disk (undoable)", "warning"),
         " ",
         action("Dismiss", Msg.DismissNotice(), "Keep local edits")
       ),
+      model.diskNotice && h.row(""),
 
       // Top toolbar
       h.row.children(
-        action(selected ? "Add component…" : "Add your first component…", Msg.Palette(), "Search components (a)"),
+        action(selected ? "Add component…" : "Add your first component…", Msg.Palette(), "Search components (a)", "accent"),
         selected && h.span.children(" ", action("Overall feedback", Msg.Feedback(), "Comment on the whole mockup (G)")),
-        (selected || model.status !== "Ready") && h.span.children(" ", action("Save", Msg.Save(), `Save to ${path} (C-x C-s)`)),
+        (selected || model.status !== "Ready") && h.span.children(
+          " ",
+          action("Save", Msg.Save(), `Save to ${path} (C-x C-s)`, model.dirty ? "success" : "neutral")
+        ),
         selected && h.span.children(" ", action("Copy brief", Msg.CopyBrief(), "Save & copy critique brief to clipboard (W)")),
         model.history.length > 0 && h.span.children(" ", action("Undo", Msg.Undo(), "Undo the last edit (C-x u)")),
         file.exists() && h.span.children(" ", action("Reload", Msg.Reload(), "Reload sketch from disk (R)"))
       ),
+      h.row.face(theme.faces.borderMuted).children("─".repeat(ruleWidth)),
+      h.row(""),
 
       // Live canvas with inline comments & nested groups
       ...renderItems(model.sketch.items, ""),
 
       // Pinned overall feedback (when present)
+      model.sketch.feedback?.trim() && h.row(""),
       model.sketch.feedback?.trim() && h.row.children(
-        h.span.face("warning").children("Overall feedback: "),
-        h.span.face("italic").children(model.sketch.feedback.trim()),
+        h.span.face({ foreground: theme.warning, background: feedbackBg, weight: "bold" }).children("▎ Overall feedback: "),
+        h.span.face({ foreground: theme.fg, background: feedbackBg, slant: "italic" }).children(model.sketch.feedback.trim()),
         "  ",
         action("Edit", Msg.Feedback(), "Edit overall screen feedback (G)")
       ),
 
       // Selected item toolbar
-      selected && h.row(
-        `Selected: ${selected.label}   `,
+      selected && h.row(""),
+      selected && h.row.face(theme.faces.borderMuted).children("─".repeat(ruleWidth)),
+      selected && h.row.children(
+        h.span.face({ foreground: theme.accent, weight: "bold" }).children("▸ "),
+        h.span.face({ foreground: theme.fg, background: theme.cardBg, weight: "semi-bold" }).children(`Selected: ${selected.label}`),
+        "   ",
         action("Edit note", Msg.Note({ id: selected.id }), "Add or edit inline critique / behavior note (c)"),
         " ",
-        action(selected.cut ? "Keep" : "Cut", Msg.ToggleCut({ id: selected.id }), "Toggle mark-for-removal (x)"),
+        action(
+          selected.cut ? "Keep" : "Cut",
+          Msg.ToggleCut({ id: selected.id }),
+          "Toggle mark-for-removal (x)",
+          selected.cut ? "warning" : "neutral"
+        ),
         " ",
         action("↑", Msg.Reorder({ id: selected.id, delta: -1 }), "Move up ([)"),
         " ",
@@ -622,17 +801,32 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
           )
         ),
         " ",
-        action("Delete", Msg.Delete({ id: selected.id }), "Delete item (D · undoable)")
+        action("Delete", Msg.Delete({ id: selected.id }), "Delete item (D · undoable)", "danger")
       ),
 
-      // Footer & key legend
-      h.row.face("shadow").children(`${basename(path)} · ${model.status}`),
-      selected && h.row.face("shadow").children("c comment · x cut · [/] reorder · m beside · G overall · W copy brief · R reload · C-x C-s save")
+      // Quiet status line (mirrors modeLine status in buffer body for accessibility & tests)
+      h.row(""),
+      h.row.children(
+        h.span.face(theme.faces.subtle).children(basename(path)),
+        h.span.face(theme.faces.borderMuted).children(" · "),
+        h.span.face(
+          model.dirty
+            ? theme.faces.warning
+            : model.status.startsWith("Saved") || model.status.startsWith("Synced")
+              ? theme.faces.success
+              : theme.faces.muted
+        ).children(model.status)
+      )
     )
   }
 })
 
-function nativeView(h: Emacs.H<typeof Msg.Type>, item: Item, set: (p: Flow.Patch) => typeof Msg.Type) {
+function nativeView(
+  h: Emacs.H<typeof Msg.Type>,
+  item: Item,
+  set: (p: Flow.Patch) => typeof Msg.Type,
+  theme: Theme.ThemeTokens
+) {
   const k = item.kind, label = item.label
   const a = item.controls?.answers ?? {}
   if (isKit(k) || isAscii(k)) throw new Error("Expected a native element")
@@ -641,15 +835,15 @@ function nativeView(h: Emacs.H<typeof Msg.Type>, item: Item, set: (p: Flow.Patch
     case "textarea": return h.textarea.value(item.controls?.text ?? "").on("input", ({ value }) => set({ text: value }))
     case "code": return h.code.language(a.language || "text").source(a.source || label)
     case "diff": return h.diff.source(a.source || label)
-    case "spacer": case "separator": case "br": return h.span(h[k], h.span.face("shadow").children(`⟨${label}⟩`))
+    case "spacer": case "separator": case "br": return h.span(h[k], h.span.face(theme.faces.muted).children(`⟨${label}⟩`))
     case "icon": return h.span(h.icon, `${a.symbol || "★"} ${label}`)
-    case "svg": case "image": return h.span(h[k], h.span.face("shadow").children(`▧ ${label} · ${k} slot`))
+    case "svg": case "image": return h.span(h[k], h.span.face(theme.faces.muted).children(`▧ ${label} · ${k} slot`))
     // Sandbox chrome: preview the surface in place, never steal an Emacs window.
     case "headerLine": case "tabLine": case "modeLine": case "childFrame": case "sideWindow": case "buffer":
-      return h.box(h.span.face("mode-line").children(` ${k} │ ${a.surfaceText || a.buffer || a.windowTitle || label} `))
-    case "heading": return h.span.face("bold").children(label)
-    case "badge": return h.badge.face("success").children(`‹${label}›`)
-    case "button": return h.button.face("button").children(`[${label}]`)
+      return h.box(h.span.face({ background: theme.modeLineBg, foreground: theme.modeLineFg }).children(` ${k} │ ${a.surfaceText || a.buffer || a.windowTitle || label} `))
+    case "heading": return h.span.face(theme.faces.heading).children(label)
+    case "badge": return h.badge.face({ ...theme.faces.pillSuccess, underline: false }).children(`‹${label}›`)
+    case "button": return h.button.face({ ...theme.faces.pill, foreground: theme.fg, weight: "semi-bold", underline: false }).children(`[${label}]`)
     case "list": return h.list(h.listItem(`${a.listStyle === "Numbered" ? "1." : a.listStyle === "Checkboxes" ? "[ ]" : "•"} ${label}`))
     case "table": return h.table(h.tableRow((a.headers || label).split(",").map(s => h.tableCell(s.trim()))))
     default: return h[k].children(label)
@@ -667,5 +861,17 @@ function checkpoint({ sketch, last }: Snapshot) {
 
 await Effect.runPromise(Host.run(Composer, {}, {
   mountId: "composer",
-  surface: { kind: "buffer", name: "*Effect UI Composer*", readOnly: true, display: "switch", majorMode: "effect-ui-mode" }
+  surface: {
+    kind: "buffer",
+    name: "*Effect UI Composer*",
+    readOnly: true,
+    display: "switch",
+    majorMode: "effect-ui-mode",
+    leftMargin: 3,
+    rightMargin: 3,
+    lineSpacing: 0,
+    truncateLines: false,
+    hlLine: false,
+    lineNumbers: false
+  }
 }).pipe(Effect.provide(Bridge.stdioLayer({ serverName: "composer" }))))
