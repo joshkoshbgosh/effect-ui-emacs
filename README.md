@@ -15,8 +15,8 @@ An Emacs-native rendering backend, element vocabulary, and headless component ki
 
 ## Packages & Directories
 
-- `packages/ui-emacs` (`@effect/ui-emacs`, `@effect/ui-emacs/kit`, `@effect/ui-emacs/testing`): TypeScript vocabulary, batched host, protocol codecs, bridge/daemon transports, commands, subscriptions, headless kit, and test doubles.
-- `elisp/`: `effect-ui.el`, `effect-ui-protocol.el`, `effect-ui-dom.el`, `effect-ui-input.el`, `effect-ui-commands.el`, `effect-ui-layout.el`, plus ERT suites in `elisp/test/`.
+- `packages/ui-emacs` (`@effect/ui-emacs`, `@effect/ui-emacs/kit`, `@effect/ui-emacs/tui`, `@effect/ui-emacs/testing`): TypeScript vocabulary, batched host, protocol codecs, bridge/daemon transports, commands, subscriptions, headless kit, theme-adaptive 2D TUI primitives (`Theme`, `Layout`, `Components`), and test doubles.
+- `elisp/`: `effect-ui.el`, `effect-ui-protocol.el`, `effect-ui-dom.el`, `effect-ui-input.el`, `effect-ui-commands.el`, `effect-ui-layout.el`, `effect-ui-composer.el`, `effect-ui-board.el`, plus ERT suites in `elisp/test/`.
 - `examples/`:
   - `examples/playground` — **Effect UI Studio** (Storybook-like interactive gallery of all 52 kit primitives, live Knobs, Actions event log, syntax-highlighted source snippets, and `filenotify` hot-reload on save)
   - `examples/counter` — Counter with `DelayReset` Command & `Stream.tick` Subscription
@@ -87,3 +87,11 @@ pnpm build
 EMACS=/path/to/emacs pnpm test       # Vitest (unit + live emacs --batch e2e)
 EMACS=/path/to/emacs pnpm test:elisp # ERT suites
 ```
+
+## Inspiration & Credits
+
+The 2D layout, visual hierarchy, and TUI primitive aesthetics in `@effect/ui-emacs/tui` take direct inspiration from the modern OpenTUI ecosystem — adapted to Emacs-native buffers and live Emacs themes:
+
+- **[tuiboard](https://github.com/NazzarenoGiannelli/tuiboard)** by Nazzareno Giannelli — inspiration for multi-column Kanban panels, 24-hour time-blocking agenda layouts, live coding-agent status strips, and keyboard-first triage chrome.
+- **[critique](https://github.com/remorses/critique)** by Tommaso De Rossi (`remorses`) — inspiration for responsive wide-split / narrow-unified layouts, calm tinted diff/review surfaces, selective hunk workflows, and automatic dark/light theme adaptation.
+- **[OpenTUI](https://github.com/anomalyco/opentui)** — inspiration for treating terminal/cell-grid interfaces with first-class layout geometry, elevation, and restraint.

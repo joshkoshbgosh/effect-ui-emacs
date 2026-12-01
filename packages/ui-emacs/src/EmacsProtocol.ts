@@ -66,7 +66,14 @@ export const SurfaceSpec = Schema.Struct({
   name: Schema.String,
   display: Schema.optionalKey(Schema.Literals(["switch", "pop", "none"])),
   readOnly: Schema.optionalKey(Schema.Boolean),
-  majorMode: Schema.optionalKey(Schema.String)
+  majorMode: Schema.optionalKey(Schema.String),
+  leftMargin: Schema.optionalKey(Schema.Number),
+  rightMargin: Schema.optionalKey(Schema.Number),
+  lineSpacing: Schema.optionalKey(Schema.Number),
+  truncateLines: Schema.optionalKey(Schema.Boolean),
+  hlLine: Schema.optionalKey(Schema.Boolean),
+  lineNumbers: Schema.optionalKey(Schema.Boolean),
+  hideCursor: Schema.optionalKey(Schema.Boolean)
 })
 export type SurfaceSpec = typeof SurfaceSpec.Type
 

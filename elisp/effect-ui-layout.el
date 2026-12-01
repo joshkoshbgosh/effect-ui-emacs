@@ -98,11 +98,16 @@
                     (effect-ui-layout--copy-face-properties (buffer-string)))
                 (error text)))))))))
 
-(defun effect-ui-layout-spacer-string (align)
-  "Build a variable-pitch-safe `(space :align-to ...)' string for ALIGN."
+(defun effect-ui-layout-spacer-string (align &optional right-width)
+  "Build a variable-pitch-safe `(space :align-to ...)' string for ALIGN.
+When ALIGN is \"right\" and RIGHT-WIDTH is a positive integer, align to
+`(- right RIGHT-WIDTH)' so trailing content sits flush inside the right edge."
   (let ((spec
          (cond
-          ((equal align "right") '(space :align-to right))
+          ((equal align "right")
+           (if (and (numberp right-width) (> right-width 0))
+               `(space :align-to (- right ,right-width))
+             '(space :align-to right)))
           ((equal align "center") '(space :align-to center))
           ((equal align "left") nil)
           ((numberp align) (list 'space :align-to align))
@@ -128,12 +133,29 @@
    ((eq (effect-ui-node-tag node) 'spacer)
     (effect-ui-layout-spacer-string (gethash "align" (effect-ui-node-props node))))
    (t
-    (let ((parts (mapcar (lambda (cid)
-                           (effect-ui-layout-render-node-string
-                            mount (effect-ui-dom--node mount cid)))
-                         (effect-ui-node-children node)))
-          (face (effect-ui-dom--compose-faces mount node))
-          (help (gethash "helpEcho" (effect-ui-node-props node))))
+    (let* ((child-nodes (mapcar (lambda (cid) (effect-ui-dom--node mount cid))
+                                (effect-ui-node-children node)))
+           ;; First render non-spacer children so right-aligned spacers know exact trailing width.
+           (rendered (mapcar (lambda (cn)
+                               (if (and cn (eq (effect-ui-node-tag cn) 'spacer))
+                                   (cons 'spacer (gethash "align" (effect-ui-node-props cn)))
+                                 (effect-ui-layout-render-node-string mount cn)))
+                             child-nodes))
+           (parts
+            (cl-loop for tail on rendered
+                     for item = (car tail)
+                     collect
+                     (if (and (consp item) (eq (car item) 'spacer))
+                         (let* ((align (cdr item))
+                                (trail-w (if (equal align "right")
+                                             (cl-loop for rest in (cdr tail)
+                                                      when (stringp rest)
+                                                      sum (string-width rest))
+                                           0)))
+                           (effect-ui-layout-spacer-string align trail-w))
+                       item)))
+           (face (effect-ui-dom--compose-faces mount node))
+           (help (gethash "helpEcho" (effect-ui-node-props node))))
       (let ((joined (apply #'concat parts)))
         (when (and face (> (length joined) 0))
           ;; Preserve inner explicit faces while defaulting unstyled ranges

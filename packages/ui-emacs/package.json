@@ -19,6 +19,14 @@
       "types": "./src/kit/*.ts",
       "default": "./dist/kit/*.js"
     },
+    "./tui": {
+      "types": "./src/tui/index.ts",
+      "default": "./dist/tui/index.js"
+    },
+    "./tui/*": {
+      "types": "./src/tui/*.ts",
+      "default": "./dist/tui/*.js"
+    },
     "./testing": {
       "types": "./src/testing/index.ts",
       "default": "./dist/testing/index.js"
@@ -38,6 +46,8 @@
       ".": "./dist/index.js",
       "./kit": "./dist/kit/index.js",
       "./kit/*": "./dist/kit/*.js",
+      "./tui": "./dist/tui/index.js",
+      "./tui/*": "./dist/tui/*.js",
       "./testing": "./dist/testing/index.js",
       "./*": "./dist/*.js",
       "./internal/*": null,

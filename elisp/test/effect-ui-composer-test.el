@@ -62,4 +62,104 @@
       (when (get-buffer name) (kill-buffer name))
        (delete-directory dir t))))
 
+(ert-deftest effect-ui-composer-agent-critique-and-live-reload ()
+  (let* ((dir (make-temp-file "composer-loop-" t))
+         (path (expand-file-name "proposal.json" dir))
+         (name "*Effect UI Composer*")
+         (effect-ui-composer--connection nil)
+         (effect-ui-composer--current-file nil)
+         (kill-ring nil)
+         (answers '("Make this a single button" "Overall: calmer, fewer boxes")))
+    (with-temp-file path
+      (insert
+       (json-serialize
+        `((version . 1)
+          (title . "Focus Shell")
+          (summary . "First pass for calm morning start")
+          (revision . 1)
+          (items . [((id . "card-1")
+                     (kind . "section")
+                     (label . "Morning Card")
+                     (placement . "below")
+                     (note . "")
+                     (children . [((id . "item-a") (kind . "text") (label . "Drink water") (placement . "below") (note . ""))
+                                  ((id . "item-b") (kind . "button") (label . "Start timer") (placement . "below") (note . ""))]))
+                    ((id . "item-noise")
+                     (kind . "text")
+                     (label . "Extra stats panel")
+                     (placement . "below")
+                     (note . ""))])))))
+    (unwind-protect
+        (cl-letf (((symbol-function 'read-string)
+                   (lambda (&rest _)
+                     (should answers)
+                     (pop answers))))
+          (effect-ui-composer-open-sketch path t)
+          (cl-labels ((shown (text)
+                        (effect-ui-composer-test--wait
+                         (lambda () (when-let* ((buf (get-buffer name)))
+                                      (with-current-buffer buf (string-search text (buffer-string)))))))
+                      (key-on (label chord)
+                        (with-current-buffer name
+                          (goto-char (point-min))
+                          (search-forward label)
+                          (backward-char)
+                          (should (effect-ui-dom-trigger-at-point chord)))))
+            ;; Lands directly on the agent-drafted mockup (nested group + v1 header).
+            (shown "Focus Shell")
+            (shown "v1")
+            (shown "┌─ Morning Card")
+            (shown "Drink water")
+            ;; Inline comment via `c'
+            (key-on "Start timer" "c")
+            (shown "Start timer — Make this a single button")
+            ;; Mark item to cut via `x'
+            (key-on "Extra stats panel" "x")
+            (shown "[CUT]")
+            ;; Reorder child up via `['
+            (key-on "Start timer" "[")
+            (effect-ui-composer-test--wait
+             (lambda ()
+               (with-current-buffer name
+                 (let ((s (buffer-string)))
+                   (< (string-search "[Start timer]" s)
+                      (string-search "Drink water" s))))))
+            ;; Delete + Undo via `D' and `C-x u'
+            (key-on "Drink water" "D")
+            (effect-ui-composer-test--wait
+             (lambda () (with-current-buffer name (not (string-search "Drink water" (buffer-string))))))
+            (key-on "Focus Shell" "C-x u")
+            (shown "Drink water")
+            ;; Overall screen feedback via `G'
+            (key-on "Focus Shell" "G")
+            (shown "Overall feedback: Overall: calmer, fewer boxes")
+            ;; Save & copy structured feedback brief via `W'
+            (key-on "Focus Shell" "W")
+            (shown "Saved & copied feedback brief")
+            (let ((brief (car kill-ring)))
+              (should (stringp brief))
+              (should (string-search "## Overall Feedback" brief))
+              (should (string-search "Overall: calmer, fewer boxes" brief))
+              (should (string-search "## Marked to Cut" brief))
+              (should (string-search "Extra stats panel" brief))
+              (should (string-search "## Item Comments" brief))
+              (should (string-search "Make this a single button" brief)))
+            ;; Agent writes v2 directly to disk -> live watcher auto-reloads in place!
+            (with-temp-file path
+              (insert
+               (json-serialize
+                `((version . 1)
+                  (title . "Focus Shell")
+                  (summary . "Iteration 2: cut stats panel, simplified action")
+                  (revision . 2)
+                  (items . [((id . "item-b") (kind . "button") (label . "One-tap Start") (placement . "below") (note . ""))])))))
+            (shown "Synced v2 from disk")
+            (shown "One-tap Start")
+            (with-current-buffer name
+              (should-not (string-search "Extra stats panel" (buffer-string))))))
+      (when effect-ui-composer--connection
+        (effect-ui-stop effect-ui-composer--connection))
+      (when (get-buffer name) (kill-buffer name))
+      (delete-directory dir t))))
+
 (provide 'effect-ui-composer-test)

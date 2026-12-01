@@ -21,8 +21,8 @@ export type Step = typeof Step.Type
 // half-built item is ever recorded. Answers are strings because that is what
 // the minibuffer returns; `controls` maps them onto typed control fields.
 export const Job = S.Struct({
-  // "add" appends an item; "label" and "note" edit an existing one.
-  scenario: S.Literals(["add", "label", "note", "addTab", "editTab", "setting"]),
+  // "add" appends an item; "label", "note", and "feedback" edit existing text.
+  scenario: S.Literals(["add", "label", "note", "feedback", "addTab", "editTab", "setting"]),
   kind: Catalog.Kind,
   steps: S.Array(Step),
   at: S.Number,
@@ -93,6 +93,24 @@ export function editJob(item: { id: string, kind: Catalog.Kind, label: string, n
   field: "label" | "note"): Job {
   return { scenario: field, id: item.id, kind: item.kind, answers: {},
     steps: [editStep(item, field)], at: 0 }
+}
+
+export function feedbackJob(currentFeedback: string): Job {
+  return {
+    scenario: "feedback",
+    kind: "text",
+    answers: {},
+    steps: [{
+      key: "feedback",
+      question: {
+        kind: "text",
+        notes: "Overall screen critique for the next iteration",
+        prompt: "Overall screen feedback: ",
+        initial: currentFeedback
+      }
+    }],
+    at: 0
+  }
 }
 
 

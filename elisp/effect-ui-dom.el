@@ -102,6 +102,7 @@
     (strikeThrough . :strike-through)
     (overline . :overline)
     (inverseVideo . :inverse-video)
+    (extend . :extend)
     (height . :height)
     (box . :box))
   "Mapping from camelCase wire face attributes to Emacs face plist keywords.")
@@ -147,7 +148,7 @@
                      (effect-ui-dom--convert-box val))
                     ((eq val :false) nil)
                     (t val))))
-              (when (or converted (memq kw '(:underline :strike-through :overline :inverse-video)))
+              (when (or converted (memq kw '(:underline :strike-through :overline :inverse-video :extend)))
                 (setq plist (plist-put plist kw converted)))))))
       plist))
    ((listp spec)
@@ -916,14 +917,71 @@ Returns non-nil if an event was emitted over the connection."
            (pixelWidth . ,(window-body-width win t))
            (pixelHeight . ,(window-body-height win t))))))))
 
-(defun effect-ui-dom--on-theme-change (&rest _args)
-  "Notify mounted buffers subscribed to `themeChange'."
-  (let ((themes (vconcat (mapcar #'symbol-name custom-enabled-themes))))
+(defun effect-ui-dom--face-hex (face attr)
+  "Return hex color string for FACE's ATTR (:foreground or :background), or :null."
+  (let ((val (and (facep face) (face-attribute face attr nil t))))
+    (if (and (stringp val) (not (member val '("unspecified-fg" "unspecified-bg"))))
+        (if (string-prefix-p "#" val)
+            val
+          (if-let* ((rgb (color-values val)))
+              (format "#%02x%02x%02x"
+                      (/ (nth 0 rgb) 256)
+                      (/ (nth 1 rgb) 256)
+                      (/ (nth 2 rgb) 256))
+            :null))
+      :null)))
+
+(defun effect-ui-dom--theme-palette ()
+  "Return an alist of resolved hex colors from the active Emacs theme."
+  `((bg . ,(effect-ui-dom--face-hex 'default :background))
+    (fg . ,(effect-ui-dom--face-hex 'default :foreground))
+    (bgAlt . ,(effect-ui-dom--face-hex 'mode-line :background))
+    (bgElevated . ,(effect-ui-dom--face-hex 'hl-line :background))
+    (bgActive . ,(effect-ui-dom--face-hex 'region :background))
+    (border . ,(effect-ui-dom--face-hex 'vertical-border :foreground))
+    (fgMuted . ,(effect-ui-dom--face-hex 'shadow :foreground))
+    (accent . ,(effect-ui-dom--face-hex 'font-lock-type-face :foreground))
+    (accentAlt . ,(effect-ui-dom--face-hex 'font-lock-builtin-face :foreground))
+    (link . ,(effect-ui-dom--face-hex 'link :foreground))
+    (purple . ,(effect-ui-dom--face-hex 'font-lock-constant-face :foreground))
+    (success . ,(effect-ui-dom--face-hex 'success :foreground))
+    (warning . ,(effect-ui-dom--face-hex 'warning :foreground))
+    (error . ,(effect-ui-dom--face-hex 'error :foreground))
+    (modeLineBg . ,(effect-ui-dom--face-hex 'mode-line :background))
+    (modeLineFg . ,(effect-ui-dom--face-hex 'mode-line :foreground))))
+
+(defun effect-ui-dom--emit-current-resize (mount)
+  "Emit current viewport dimensions for MOUNT if subscribed to `resize'."
+  (when (and mount (buffer-live-p (effect-ui-mount-buffer mount)))
+    (let* ((buf (effect-ui-mount-buffer mount))
+           (win (or (get-buffer-window buf 'visible) (selected-window)))
+           (cols (if (and win (window-live-p win)) (window-body-width win) (frame-width)))
+           (rows (if (and win (window-live-p win)) (window-body-height win) (frame-height)))
+           (pw (and win (window-live-p win) (window-body-width win t)))
+           (ph (and win (window-live-p win) (window-body-height win t))))
+      (effect-ui-dom--emit-global
+       mount "resize"
+       `((cols . ,cols)
+         (rows . ,rows)
+         ,@(when pw `((pixelWidth . ,pw)))
+         ,@(when ph `((pixelHeight . ,ph))))))))
+
+(defun effect-ui-dom--emit-theme-now ()
+  "Emit the current settled theme list and hex palette to subscribed mounts."
+  (let ((themes (vconcat (mapcar #'symbol-name custom-enabled-themes)))
+        (palette (effect-ui-dom--theme-palette)))
     (dolist (mount effect-ui-dom--all-mounts)
       (when (buffer-live-p (effect-ui-mount-buffer mount))
         (effect-ui-dom--emit-global
          mount "themeChange"
-         `((themes . ,themes)))))))
+         `((themes . ,themes)
+           (palette . ,palette)))))))
+
+(defun effect-ui-dom--on-theme-change (&rest _args)
+  "Notify mounted buffers subscribed to `themeChange' after theme faces settle."
+  (if noninteractive
+      (effect-ui-dom--emit-theme-now)
+    (run-at-time 0 nil #'effect-ui-dom--emit-theme-now)))
 
 ;; -----------------------------------------------------------------------------
 ;; Mount / Unmount Protocol Handlers
@@ -952,6 +1010,26 @@ Returns non-nil if an event was emitted over the connection."
         (erase-buffer))
       (effect-ui-mode)
       (setq-local effect-ui-dom--mount mount)
+      ;; Apply optional surface presentation polish (margins, line-spacing, hl-line, cursor).
+      (when-let* ((lm (alist-get 'leftMargin surface)))
+        (when (numberp lm) (setq-local left-margin-width lm)))
+      (when-let* ((rm (alist-get 'rightMargin surface)))
+        (when (numberp rm) (setq-local right-margin-width rm)))
+      (when-let* ((ls (alist-get 'lineSpacing surface)))
+        (when (numberp ls) (setq-local line-spacing ls)))
+      (let ((tl (alist-get 'truncateLines surface)))
+        (when (and tl (not (eq tl :false)))
+          (setq-local truncate-lines t)))
+      (when (eq (alist-get 'hlLine surface) :false)
+        (when (bound-and-true-p hl-line-mode)
+          (hl-line-mode -1))
+        (setq-local global-hl-line-mode nil))
+      (when (eq (alist-get 'lineNumbers surface) :false)
+        (when (fboundp 'display-line-numbers-mode)
+          (display-line-numbers-mode -1)))
+      (let ((hc (alist-get 'hideCursor surface)))
+        (when (and hc (not (eq hc :false)))
+          (setq-local cursor-type nil)))
       (add-hook 'kill-buffer-hook #'effect-ui-dom--on-buffer-kill nil t)
       (add-hook 'window-size-change-functions #'effect-ui-dom--on-window-resize nil t)
       (setf (effect-ui-node-start root) (effect-ui-dom--make-marker (point-min))
@@ -962,6 +1040,12 @@ Returns non-nil if an event was emitted over the connection."
     (push mount effect-ui-dom--all-mounts)
     (setf (effect-ui-mount-frame mount)
           (effect-ui-layout-display-surface mount))
+    ;; Ensure margins take effect immediately on any window displaying BUF.
+    (when (or (alist-get 'leftMargin surface) (alist-get 'rightMargin surface))
+      (dolist (win (get-buffer-window-list buf nil t))
+        (set-window-margins win
+                            (with-current-buffer buf left-margin-width)
+                            (with-current-buffer buf right-margin-width))))
     mount))
 
 (defun effect-ui-dom-unmount (conn mount-id &optional keep-buffer)
@@ -990,9 +1074,22 @@ Returns non-nil if an event was emitted over the connection."
             (if on (alist-get 'chords spec) nil))
       (with-current-buffer (effect-ui-mount-buffer mount)
         (effect-ui-dom--rebuild-active-keymap mount)))
+    (when (and on (equal event "resize"))
+      (if (get-buffer-window (effect-ui-mount-buffer mount) 'visible)
+          (effect-ui-dom--emit-current-resize mount)
+        (run-at-time 0 nil #'effect-ui-dom--emit-current-resize mount)))
     (when (and on (equal event "themeChange"))
       (when (boundp 'enable-theme-functions)
-        (add-hook 'enable-theme-functions #'effect-ui-dom--on-theme-change)))))
+        (add-hook 'enable-theme-functions #'effect-ui-dom--on-theme-change))
+      (run-at-time
+       0 nil
+       (lambda (m)
+         (when (buffer-live-p (effect-ui-mount-buffer m))
+           (effect-ui-dom--emit-global
+            m "themeChange"
+            `((themes . ,(vconcat (mapcar #'symbol-name custom-enabled-themes)))
+              (palette . ,(effect-ui-dom--theme-palette))))))
+       mount))))
 
 (defun effect-ui-dom-attach-handlers (conn)
   "Attach `mount', `unmount', `commit', and `sub' protocol handlers onto CONN."

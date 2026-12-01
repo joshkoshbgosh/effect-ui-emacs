@@ -45,6 +45,7 @@ export interface FaceAttrs {
   readonly strikeThrough?: boolean | string | undefined
   readonly overline?: boolean | string | undefined
   readonly inverseVideo?: boolean | undefined
+  readonly extend?: boolean | undefined
   readonly height?: number | undefined
   readonly box?:
     | boolean

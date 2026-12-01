@@ -54,7 +54,7 @@
             (should (equal (substring-no-properties header-line-format) "Tasks 3 open"))
             (should (eq (get-text-property 0 'face header-line-format) 'bold))
             (should (equal (get-text-property 5 'display header-line-format)
-                           '(space :align-to right)))
+                           '(space :align-to (- right 6))))
             (should (equal (substring-no-properties mode-line-format) " Effect-UI Mode "))
             ;; Updating text inside headerLine refreshes header-line-format live
             (effect-ui-dom-apply-commit mount '(("setText" 6 "2 open")) 2)

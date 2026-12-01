@@ -31,8 +31,28 @@ export interface ResizePayload {
  *
  * @since 0.1.0
  */
+export interface ThemePalette {
+  readonly bg?: string | null | undefined
+  readonly fg?: string | null | undefined
+  readonly bgAlt?: string | null | undefined
+  readonly bgElevated?: string | null | undefined
+  readonly bgActive?: string | null | undefined
+  readonly border?: string | null | undefined
+  readonly fgMuted?: string | null | undefined
+  readonly accent?: string | null | undefined
+  readonly accentAlt?: string | null | undefined
+  readonly link?: string | null | undefined
+  readonly purple?: string | null | undefined
+  readonly success?: string | null | undefined
+  readonly warning?: string | null | undefined
+  readonly error?: string | null | undefined
+  readonly modeLineBg?: string | null | undefined
+  readonly modeLineFg?: string | null | undefined
+}
+
 export interface ThemeChangePayload {
   readonly themes: ReadonlyArray<string>
+  readonly palette?: ThemePalette | undefined
 }
 
 /**
