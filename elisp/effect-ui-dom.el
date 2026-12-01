@@ -39,7 +39,7 @@
     (heading . bold)
     (button . button)
     (link . link)
-    (badge . highlight)
+    (badge . bold)
     (separator . shadow))
   "Default Emacs face symbols associated with built-in tags.")
 
@@ -421,7 +421,7 @@ node's own trailing newline) plus right siblings and ancestors."
                 (put-text-property s ce 'help-echo help)
               (remove-text-properties s ce '(help-echo nil)))
             (if pressable
-                (put-text-property s ce 'mouse-face 'highlight)
+                (put-text-property s ce 'mouse-face 'region)
               (remove-text-properties s ce '(mouse-face nil))))))
        (t
         ;; Recurse into children; also stamp node-id on any trailing newline
@@ -942,7 +942,13 @@ Returns non-nil if an event was emitted over the connection."
                  :root root)))
     (puthash 0 root (effect-ui-mount-nodes mount))
     (with-current-buffer buf
-      (let ((inhibit-read-only t))
+      (when-let* ((prev effect-ui-dom--mount))
+        (setq effect-ui-dom--all-mounts (delq prev effect-ui-dom--all-mounts))
+        (setq-local effect-ui-dom--mount nil))
+      (let ((inhibit-read-only t)
+            (inhibit-modification-hooks t)
+            (effect-ui-dom--in-commit t))
+        (remove-overlays (point-min) (point-max))
         (erase-buffer))
       (effect-ui-mode)
       (setq-local effect-ui-dom--mount mount)

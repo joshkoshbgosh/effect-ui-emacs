@@ -46,6 +46,40 @@ Inside `*Effect UI Playground*`: `TAB`/`S-TAB` cycles interactive widgets, `s` j
 
 ## Development & Tests
 
+### Try the sketch composer
+
+Load `elisp/effect-ui-composer.el`, then choose **Tools → Open UI Composer…**
+or run `M-x effect-ui-composer`. A new sketch opens on the native component
+picker. The list has short annotations; with the configured Vertico detail
+posframe, moving the selection shows an illustration and editable fields.
+Illustrations are examples, not inserted content. Pick a component to answer
+its configuration questions. For Tabs, enter the first tab title and optional
+panel text. Use **Add tab** or **Edit current tab** on the canvas. For other
+components with configuration questions, **Edit settings** revisits one field
+at a time. **Save** writes the
+`sketch-….json` shown on the canvas in the starting directory. To choose a
+filename or reopen a sketch, use `C-u M-x effect-ui-composer`.
+Click **Add component…** or press **a** to reopen the picker.
+With Vertico enabled the search list filters as you type. Enter confirms the
+choice; `C-g` cancels. Without Vertico, native completion is still available.
+
+The picker covers the whole library, not a sample: every `h.*` tag (surfaces,
+layout, text parents, and void elements), every kit export, and the animated
+ASCII specimens (`AsciiSpinner`, `AsciiScanner`, `AsciiWave`). Kit parts that
+need a parent ship with the smallest working provider, so `Tab`, `AccordionItem`,
+and friends are usable on their own.
+
+Specimens are live: toggles, sliders, calendars, dialogs, editable fields, and
+the ASCII pause button all update the sketch, and **Save** records that control
+state alongside the component identity, label, layout, and note.
+
+Click an item, then use **Rename**, **Edit note**, or **Place beside previous**.
+**Undo** (`C-x u`) backs out one edit; **Save** writes the JSON handoff.
+Undo history is session-local. The composer is a prototype separate from the
+Studio story picker; notes describe intended behavior rather than executing it.
+
+Test the Emacs ↔ Node round trip and wizard with `emacs -Q --batch -L elisp -L elisp/test -l effect-ui-composer-test -l effect-ui-composer-wizard-test -f ert-run-tests-batch-and-exit`.
+
 ```sh
 pnpm install
 pnpm check

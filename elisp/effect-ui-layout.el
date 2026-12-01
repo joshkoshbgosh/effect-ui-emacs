@@ -206,10 +206,17 @@ Returns any created child frame (stored on MOUNT for cleanup) or nil."
     (unless noninteractive
       (pcase kind
         ("buffer"
-         (pcase display
-           ("switch" (switch-to-buffer buf))
-           ("pop" (pop-to-buffer buf))
-           (_ nil))
+         ;; If BUF is already visible in a window (e.g. during hot-reload or
+         ;; remount), keep it in place instead of duplicating it into whatever
+         ;; other window happens to be selected.
+         (unless (get-buffer-window buf 'visible)
+           (pcase display
+             ("switch"
+              (if (minibuffer-window-active-p (selected-window))
+                  (display-buffer buf)
+                (switch-to-buffer buf)))
+             ("pop" (pop-to-buffer buf))
+             (_ nil)))
          nil)
         ("sideWindow"
          (let ((side (intern (or (alist-get 'side surface) "bottom"))))

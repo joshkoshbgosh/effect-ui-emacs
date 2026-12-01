@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "items": [
+    {"id":"now","kind":"heading","label":"Today · 14:10","placement":"below","note":""},
+    {"id":"calendar","kind":"text","label":"14:00 Lunch ended ── NOW ───── 35 min free ───── 14:45 Design review","placement":"below","note":""},
+    {"id":"rest","kind":"Collapsible","label":"Later today · 2 commitments","placement":"below","note":"","controls":{"answers":{"body":"14:45–15:15  Design review\n16:00–16:30  Call with Sam"}}},
+    {"id":"projects","kind":"heading","label":"Projects · where would attention help?","placement":"below","note":""},
+    {"id":"venue","kind":"Collapsible","label":"Workshop · At risk: room hold expires tomorrow","placement":"below","note":"","controls":{"answers":{"body":"The room is on hold, not booked. Without confirmation we lose the venue.\nNext move: send Jo the headcount and ask for confirmation · ~10 min"}}},
+    {"id":"library","kind":"Collapsible","label":"Reading nook · Feasible; scope still open","placement":"below","note":"","controls":{"answers":{"body":"The space and budget are agreed. No deadline depends on choosing a layout yet.\nIf you want to explore: measure the alcove · ~15 min"}}},
+    {"id":"zine","kind":"Collapsible","label":"Zine · On track: draft ready","placement":"below","note":"","controls":{"answers":{"body":"No decision is blocked.\nIf you feel like making something: sketch two cover ideas · ~20 min"}}},
+    {"id":"lens","kind":"Collapsible","label":"My list · Small things ready to do","placement":"below","note":"","controls":{"answers":{"body":"Send the workshop headcount · ~10 min\nMeasure the alcove · ~15 min\nProposed filter: tasks that are ready and estimated at 15 minutes or less."}}}
+  ]
+}

@@ -129,6 +129,24 @@
 ;; Minibuffer / Completion Prompts & Dedicated Edit Buffer
 ;; -----------------------------------------------------------------------------
 
+(defun effect-ui-commands--completion-table (args)
+  "Expose optional candidate descriptions as native completion metadata."
+  (let ((names (alist-get 'candidates args))
+        (docs (alist-get 'descriptions args)))
+    (if (not docs) names
+      (let* ((pairs (cl-mapcar #'cons (append names nil) (append docs nil)))
+             (width (+ 2 (apply #'max 0 (mapcar #'string-width (append names nil)))))
+             (doc (lambda (name) (cdr (assoc name pairs)))))
+        (lambda (string pred action)
+          (if (eq action 'metadata)
+              `(metadata (category . effect-ui-choice)
+                         (effect-ui-description . ,doc)
+                         (annotation-function .
+                          ,(lambda (name)
+                             (concat (make-string (max 2 (- width (string-width name))) ?\s)
+                                     (car (split-string (or (funcall doc name) "") "\n"))))))
+            (complete-with-action action names string pred)))))))
+
 (defun effect-ui-commands--run-prompt (conn req-id prompt-fn)
   "Schedule PROMPT-FN outside the process filter with `C-g' & `cmdCancel' support."
   (let ((cancelled nil)
@@ -248,8 +266,8 @@ This allows Emacs packages to expose explicit named operations to
         conn req-id
         (lambda ()
           (completing-read
-           (or (alist-get 'prompt args) "Select: ")
-           (alist-get 'candidates args)
+            (or (alist-get 'prompt args) "Select: ")
+            (effect-ui-commands--completion-table args)
            nil
            (let ((rm (alist-get 'requireMatch args)))
              (and rm (not (eq rm :false))))
@@ -262,8 +280,8 @@ This allows Emacs packages to expose explicit named operations to
         (lambda ()
           (vconcat
            (completing-read-multiple
-            (or (alist-get 'prompt args) "Select (comma-separated): ")
-            (alist-get 'candidates args)
+             (or (alist-get 'prompt args) "Select (comma-separated): ")
+             (alist-get 'candidates args)
             nil
             (let ((rm (alist-get 'requireMatch args)))
               (and rm (not (eq rm :false))))

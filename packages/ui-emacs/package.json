@@ -7,11 +7,26 @@
   "sideEffects": [],
   "exports": {
     "./package.json": "./package.json",
-    ".": "./src/index.ts",
-    "./kit": "./src/kit/index.ts",
-    "./kit/*": "./src/kit/*.ts",
-    "./testing": "./src/testing/index.ts",
-    "./*": "./src/*.ts",
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./kit": {
+      "types": "./src/kit/index.ts",
+      "default": "./dist/kit/index.js"
+    },
+    "./kit/*": {
+      "types": "./src/kit/*.ts",
+      "default": "./dist/kit/*.js"
+    },
+    "./testing": {
+      "types": "./src/testing/index.ts",
+      "default": "./dist/testing/index.js"
+    },
+    "./*": {
+      "types": "./src/*.ts",
+      "default": "./dist/*.js"
+    },
     "./internal/*": null,
     "./index": null,
     "./*/index": null

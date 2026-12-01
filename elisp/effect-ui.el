@@ -96,6 +96,19 @@ sends `hello'."
     (effect-ui-protocol-send-hello conn)
     conn))
 
+(defun effect-ui-stop (conn)
+  "Stop and disconnect an active `effect-ui-connection' CONN."
+  (when conn
+    (when (fboundp 'effect-ui-dom-unmount)
+      (let ((ids nil))
+        (maphash (lambda (id _mount) (push id ids))
+                 (effect-ui-connection-mounts conn))
+        (dolist (id ids)
+          (ignore-errors (effect-ui-dom-unmount conn id t)))))
+    (let ((proc (effect-ui-connection-process conn)))
+      (when (and proc (process-live-p proc))
+        (delete-process proc)))))
+
 ;;;###autoload
 (defun effect-ui-connect-daemon (&optional socket-path)
   "Connect interactively to a running `@effect/ui-emacs' Unix socket daemon."

@@ -141,6 +141,7 @@ export const ReadString: Command.Factory<
 
 export const CompletingRead: Command.Factory<
   {
+    readonly descriptions?: ReadonlyArray<string>
     readonly prompt: string
     readonly candidates: ReadonlyArray<string>
     readonly requireMatch?: boolean
@@ -152,6 +153,7 @@ export const CompletingRead: Command.Factory<
   "EmacsCommand.completingRead",
   {
     args: {
+      descriptions: Schema.optionalKey(Schema.Array(Schema.String)),
       prompt: Schema.String,
       candidates: Schema.Array(Schema.String),
       requireMatch: Schema.optionalKey(Schema.Boolean),
@@ -304,6 +306,7 @@ export const readString = <Msg>(
 
 export const completingRead = <Msg>(
   args: {
+    readonly descriptions?: ReadonlyArray<string>
     readonly prompt: string
     readonly candidates: ReadonlyArray<string>
     readonly requireMatch?: boolean
