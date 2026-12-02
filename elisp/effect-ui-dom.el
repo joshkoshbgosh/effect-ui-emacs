@@ -868,6 +868,17 @@ Returns non-nil if an event was emitted over the connection."
                     (get-buffer-window-list (current-buffer) nil t))))
       (dolist (op ops)
         (effect-ui-dom--apply-op mount op))
+      ;; Re-apply `rear-nonsticky' immediately before every attached editable
+      ;; field so preceding sibling `setText' / `insertBefore' ops never block
+      ;; typing at the start of an `input' or `textarea'.
+      (maphash
+       (lambda (_id node)
+         (when (and (not (effect-ui-node-detached-p node))
+                    (memq (effect-ui-node-tag node) '(input textarea)))
+           (let ((s (marker-position (effect-ui-node-start node))))
+             (when (> s (point-min))
+               (put-text-property (1- s) s 'rear-nonsticky '(read-only))))))
+       (effect-ui-mount-nodes mount))
       (when seq
         (setf (effect-ui-mount-last-seq mount) seq))
       (effect-ui-layout-sync-chrome mount)
