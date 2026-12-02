@@ -162,4 +162,96 @@
       (when (get-buffer name) (kill-buffer name))
       (delete-directory dir t))))
 
+(ert-deftest effect-ui-composer-open-sketch-rpc ()
+  "Verify `composer/open-sketch' RPC lists sibling JSON sketches, handles cancel, and switches."
+  (should (functionp (gethash "composer/open-sketch" effect-ui-commands--custom-handlers)))
+  (let* ((dir (make-temp-file "composer-switch-" t))
+         (alpha (expand-file-name "alpha.json" dir))
+         (beta (expand-file-name "beta.json" dir))
+         (notes (expand-file-name "notes.txt" dir))
+         (subdir (expand-file-name "nested.json" dir))
+         (sent '())
+         (opened '())
+         (seen-prompt nil)
+         (seen-candidates nil)
+         (conn (effect-ui-connection-create
+                :send-fn (lambda (line) (push line sent))))
+         (effect-ui-composer--current-file alpha))
+    (effect-ui-commands-attach-handlers conn)
+    (with-temp-file alpha (insert "{}"))
+    (with-temp-file beta (insert "{}"))
+    (with-temp-file notes (insert "ignore"))
+    (make-directory subdir)
+    (cl-labels ((get-msgs ()
+                  (mapcar (lambda (l)
+                            (effect-ui-protocol-decode (string-trim-right l "\n")))
+                          (nreverse (copy-sequence sent))))
+                (wait-for (pred)
+                  (let ((end (+ (float-time) 2)))
+                    (while (and (not (funcall pred)) (< (float-time) end))
+                      (sleep-for 0.02))
+                    (should (funcall pred)))))
+      (unwind-protect
+          (cl-letf (((symbol-function 'effect-ui-composer-open-sketch)
+                     (lambda (file &optional force)
+                       (push (list file force) opened))))
+            ;; 1. Cancel via C-g (`quit') returns clean :false / cancelled result.
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (prompt candidates &rest _)
+                         (setq seen-prompt prompt
+                               seen-candidates candidates)
+                         (signal 'quit nil))))
+              (effect-ui-protocol-feed
+               conn
+               (effect-ui-protocol-encode
+                `((op . "cmd") (reqId . "open-1") (mountId . "composer")
+                  (method . "composer/open-sketch") (args . ((currentPath . ,alpha))))))
+              (wait-for (lambda () (= (length sent) 1))))
+            (should (equal seen-prompt "Composer · Open sketch: "))
+            (should (equal seen-candidates '("alpha.json" "beta.json" "<Browse…>")))
+            (should (null opened))
+            (let* ((msg (nth 0 (get-msgs)))
+                   (val (alist-get 'value msg)))
+              (should (equal (alist-get 'op msg) "cmdResult"))
+              (should (equal (alist-get 'reqId msg) "open-1"))
+              (should (eq (alist-get 'ok val) :false))
+              (should (eq (alist-get 'cancelled val) t)))
+
+            ;; 2. Selecting a sibling sketch resolves RPC cleanly and schedules switch.
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (&rest _) "beta.json")))
+              (effect-ui-protocol-feed
+               conn
+               (effect-ui-protocol-encode
+                `((op . "cmd") (reqId . "open-2") (mountId . "composer")
+                  (method . "composer/open-sketch") (args . ((currentPath . ,alpha))))))
+              (wait-for (lambda () (and (= (length sent) 2) (= (length opened) 1)))))
+            (let* ((msg (nth 1 (get-msgs)))
+                   (val (alist-get 'value msg)))
+              (should (equal (alist-get 'op msg) "cmdResult"))
+              (should (equal (alist-get 'reqId msg) "open-2"))
+              (should (eq (alist-get 'ok val) t))
+              (should (equal (alist-get 'path val) beta)))
+            (should (equal (car opened) (list beta t)))
+
+            ;; 3. Choosing `<Browse…>' delegates to `read-file-name' and switches.
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (&rest _) "<Browse…>"))
+                      ((symbol-function 'read-file-name)
+                       (lambda (&rest _) beta)))
+              (effect-ui-protocol-feed
+               conn
+               (effect-ui-protocol-encode
+                `((op . "cmd") (reqId . "open-3") (mountId . "composer")
+                  (method . "composer/open-sketch") (args . ((currentPath . ,alpha))))))
+              (wait-for (lambda () (and (= (length sent) 3) (= (length opened) 2)))))
+            (let* ((msg (nth 2 (get-msgs)))
+                   (val (alist-get 'value msg)))
+              (should (equal (alist-get 'op msg) "cmdResult"))
+              (should (equal (alist-get 'reqId msg) "open-3"))
+              (should (eq (alist-get 'ok val) t))
+              (should (equal (alist-get 'path val) beta)))
+            (should (equal (car opened) (list beta t))))
+        (delete-directory dir t)))))
+
 (provide 'effect-ui-composer-test)

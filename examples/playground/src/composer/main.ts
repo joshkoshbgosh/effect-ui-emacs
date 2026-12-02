@@ -69,6 +69,7 @@ const Msg = UiSchema.TaggedEnum({
   Save: {},
   Saved: { ok: S.Boolean, text: S.String },
   CopyBrief: {},
+  OpenSketch: {},
   Reload: {},
   DiskTick: {},
   DismissNotice: {},
@@ -128,6 +129,41 @@ const CopyBriefCmd = Command.make(
         if (saved) return Msg.Saved({ ok: true, text: "Saved (brief ready in file)" })
         return Msg.Status({ text: "Could not save or copy brief" })
       })
+    )
+)
+
+const OpenSketchResult = S.Struct({
+  ok: S.Boolean,
+  cancelled: S.optionalKey(S.Boolean),
+  path: S.optionalKey(S.String),
+  error: S.optionalKey(S.String)
+})
+
+const OpenSketchCmd = Command.make(
+  "OpenSketch",
+  { args: { currentPath: S.String } },
+  ({ currentPath }) =>
+    Emacs.Host.use((host) =>
+      host.call("composer/open-sketch", { currentPath }).pipe(
+        Effect.map((raw) => {
+          const decoded = S.decodeUnknownOption(OpenSketchResult)(raw)
+          if (Option.isNone(decoded)) {
+            return Msg.Status({ text: "Could not switch sketch" })
+          }
+          const res = decoded.value
+          if (res.ok) {
+            const name = res.path ? basename(res.path) : "sketch"
+            return Msg.Status({ text: `Opening ${name}…` })
+          }
+          if (res.cancelled) {
+            return Msg.Status({ text: "Switch cancelled" })
+          }
+          return Msg.Status({ text: res.error ?? "Could not switch sketch" })
+        }),
+        Effect.catch((err) =>
+          Effect.succeed(Msg.Status({ text: `Open sketch failed: ${String(err)}` }))
+        )
+      )
     )
 )
 
@@ -435,6 +471,10 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
       ? $.evolve({ dirty: false, diskNotice: null, status: text })
       : $.evolve({ status: text }),
     CopyBrief: $ => $.run(CopyBriefCmd.make({ sketch: $.model.sketch, force: $.model.diskNotice !== null })),
+    OpenSketch: $ =>
+      $.model.dirty
+        ? $.evolve({ status: "Unsaved edits — save (C-x C-s) before switching sketches" })
+        : $.run(OpenSketchCmd.make({ currentPath: path })),
     Reload: $ => {
       try {
         const next = file.reload()
@@ -751,6 +791,7 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
       ...(selected ? itemKeys(model.last) : {}),
       a: Msg.Palette(),
       G: Msg.Feedback(),
+      O: Msg.OpenSketch(),
       R: Msg.Reload(),
       W: Msg.CopyBrief(),
       "C-x u": Msg.Undo(),
@@ -800,7 +841,9 @@ const Composer = Emacs.component({ name: "Composer", model: Model, message: Msg 
         ),
         selected && h.span.children(" ", action("Copy brief", Msg.CopyBrief(), "Save & copy critique brief to clipboard (W)")),
         model.history.length > 0 && h.span.children(" ", action("Undo", Msg.Undo(), "Undo the last edit (C-x u)")),
-        file.exists() && h.span.children(" ", action("Reload", Msg.Reload(), "Reload sketch from disk (R)"))
+        file.exists() && h.span.children(" ", action("Reload", Msg.Reload(), "Reload sketch from disk (R)")),
+        " ",
+        action("Open…", Msg.OpenSketch(), "Switch to another sketch in this folder (O)")
       ),
       h.row.face(theme.faces.borderMuted).children("─".repeat(ruleWidth)),
       h.row(""),
